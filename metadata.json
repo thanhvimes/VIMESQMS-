@@ -1,0 +1,7 @@
+{
+  "name": "VIMES Kiosk",
+  "description": "A modern, touch-friendly Kiosk application for hospitals allowing patient registration, medical history lookup via EHR, service catalog viewing, and patient feedback.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}

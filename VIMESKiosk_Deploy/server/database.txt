@@ -1,0 +1,84 @@
+
+-- =============================================
+-- DATABASE SCHEMA FOR MEDIKIOSK (PostgreSQL)
+-- Updated: Added 'is_active', 'ticket_number', 'room_id'
+-- =============================================
+
+-- 1. Bảng Bệnh nhân (Patients - Master Data)
+CREATE TABLE IF NOT EXISTS patients (
+    id VARCHAR(20) PRIMARY KEY,
+    full_name VARCHAR(100) NOT NULL,
+    identity_number VARCHAR(20) UNIQUE,
+    insurance_card VARCHAR(20),
+    gender VARCHAR(10),
+    dob DATE,
+    address TEXT,
+    phone VARCHAR(20),
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 2. Bảng Danh mục Khoa/Phòng (Departments)
+CREATE TABLE IF NOT EXISTS qms_departments (
+    id VARCHAR(20) PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    description TEXT,
+    is_active BOOLEAN DEFAULT TRUE, -- Dùng để ẩn/hiện khoa
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 3. Bảng Hàng đợi / Lấy số (Queue Patients - Transaction Data)
+CREATE TABLE IF NOT EXISTS qms_patients (
+    id SERIAL PRIMARY KEY,
+    ticket_number VARCHAR(20) NOT NULL, -- Số phiếu (VD: A1001)
+    kiosk_id VARCHAR(50),               -- ID máy Kiosk cấp số
+    kiosk_type VARCHAR(20),             -- REGISTRATION, PAYMENT, EXECUTION
+    patient_name VARCHAR(100),
+    patient_id VARCHAR(50),             -- Mã BN (nếu có)
+    identity_number VARCHAR(20),
+    phone VARCHAR(20),
+    dob DATE,
+    address TEXT,
+    department_id VARCHAR(50),          -- Khoa cần khám
+    room_id VARCHAR(50),                -- Phòng chỉ định (nếu có)
+    is_priority BOOLEAN DEFAULT FALSE,  -- Ưu tiên
+    status VARCHAR(20) DEFAULT 'WAITING', -- WAITING, SERVED, CANCELLED
+    is_active BOOLEAN DEFAULT TRUE,     -- Soft delete
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 4. Bảng Dịch vụ (Services)
+CREATE TABLE IF NOT EXISTS services (
+    id VARCHAR(20) PRIMARY KEY,
+    name VARCHAR(200) NOT NULL,
+    unit VARCHAR(20),
+    price DECIMAL(15,2),
+    type VARCHAR(50),
+    description TEXT,
+    is_active BOOLEAN DEFAULT TRUE
+);
+
+-- 5. Bảng Phản hồi (Feedback)
+CREATE TABLE IF NOT EXISTS feedback (
+    id SERIAL PRIMARY KEY,
+    rating INT,
+    comment TEXT,
+    categories TEXT[],
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 6. Bảng Tỉnh/Thành (Master Provinces)
+CREATE TABLE IF NOT EXISTS master_provinces (
+    code VARCHAR(10) PRIMARY KEY, 
+    name VARCHAR(100) NOT NULL
+);
+
+-- 7. Bảng Quận/Huyện/Xã (Master Wards)
+CREATE TABLE IF NOT EXISTS master_wards (
+    code VARCHAR(10) PRIMARY KEY, 
+    province_code VARCHAR(10), 
+    name VARCHAR(100) NOT NULL, 
+    type VARCHAR(50)
+);

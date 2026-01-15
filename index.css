@@ -1,0 +1,6 @@
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Styles in index.html act as a fallback, but these are kept for build-time processing */
