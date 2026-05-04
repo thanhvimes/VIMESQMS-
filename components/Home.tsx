@@ -2,6 +2,8 @@
 import React from 'react';
 import { ClipboardList, FileText, Star, Stethoscope, Activity, Video, ChevronRight, Wallet, User, LogOut, Calendar, MapPin } from 'lucide-react';
 import { ViewState, AppSettings, PatientData } from '../types';
+import AutoKioskMode from './AutoKioskMode';
+import QuickNumberMode from './QuickNumberMode';
 
 interface HomeProps {
   onNavigate: (view: ViewState) => void;
@@ -12,21 +14,40 @@ interface HomeProps {
 
 const Home: React.FC<HomeProps> = ({ onNavigate, settings, patient, onLogout }) => {
   const { kioskType, enabledModules } = settings;
-  
+
+  // --- AUTO KIOSK MODE CHECK ---
+  // If Kiosk is configured as specific execution type, show the Auto Mode (Scanner only)
+  if (['EXECUTION', 'PAYMENT', 'DRUG'].includes(kioskType)) {
+    return <AutoKioskMode settings={settings} onLogout={onLogout} />;
+  }
+
+  // --- REGISTRATION MODE CHECK ---
+  // If kioskType is REGISTRATION but mode is not FULL, show simplified modes
+  const regMode = settings.registrationMode || 'FULL';
+  if (kioskType === 'REGISTRATION' && regMode === 'SCAN_ONLY') {
+    // Reuse AutoKioskMode with REGISTRATION type — it will call quick-number via scan
+    return <AutoKioskMode settings={settings} onLogout={onLogout} />;
+  }
+  if (kioskType === 'REGISTRATION' && regMode === 'QUICK_BUTTONS') {
+    return <QuickNumberMode settings={settings} onLogout={onLogout} />;
+  }
+
+  // --- STANDARD REGISTRATION / MENU MODE ---
+
   const mainItem = kioskType === 'EXECUTION' ? {
-      title: 'Thực hiện CLS',
-      subtitle: 'Xét nghiệm & CĐHA',
-      icon: <Activity size={56} className="text-white" />, 
-      bgClass: 'bg-gradient-to-br from-indigo-500 to-violet-600',
-      ringClass: 'ring-indigo-200',
-      shadowClass: 'shadow-indigo-200/50',
+    title: 'Thực hiện CLS',
+    subtitle: 'Xét nghiệm & CĐHA',
+    icon: <Activity size={56} className="text-white" />,
+    bgClass: 'bg-gradient-to-br from-indigo-500 to-violet-600',
+    ringClass: 'ring-indigo-200',
+    shadowClass: 'shadow-indigo-200/50',
   } : {
-      title: 'Đăng ký khám',
-      subtitle: 'Lấy số thứ tự nhanh',
-      icon: <Stethoscope size={56} className="text-white" />, 
-      bgClass: 'bg-gradient-to-br from-cyan-500 to-blue-600',
-      ringClass: 'ring-cyan-200',
-      shadowClass: 'shadow-cyan-200/50',
+    title: 'Đăng ký khám',
+    subtitle: 'Lấy số thứ tự nhanh',
+    icon: <Stethoscope size={56} className="text-white" />,
+    bgClass: 'bg-gradient-to-br from-cyan-500 to-blue-600',
+    ringClass: 'ring-cyan-200',
+    shadowClass: 'shadow-cyan-200/50',
   };
 
   const allMenuItems = [
@@ -92,8 +113,8 @@ const Home: React.FC<HomeProps> = ({ onNavigate, settings, patient, onLogout }) 
   return (
     <div className="relative flex flex-col h-full w-full mx-auto overflow-hidden">
       <div className="absolute inset-0 w-full h-full -z-10 pointer-events-none overflow-hidden">
-         <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-cyan-200/30 rounded-full mix-blend-multiply filter blur-[80px] opacity-60 animate-blob"></div>
-         <div className="absolute top-[-10%] right-[-10%] w-[500px] h-[500px] bg-blue-200/30 rounded-full mix-blend-multiply filter blur-[80px] opacity-60 animate-blob animation-delay-2000"></div>
+        <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-cyan-200/30 rounded-full mix-blend-multiply filter blur-[80px] opacity-60 animate-blob"></div>
+        <div className="absolute top-[-10%] right-[-10%] w-[500px] h-[500px] bg-blue-200/30 rounded-full mix-blend-multiply filter blur-[80px] opacity-60 animate-blob animation-delay-2000"></div>
       </div>
 
       {/* Patient Profile Card */}
@@ -116,7 +137,7 @@ const Home: React.FC<HomeProps> = ({ onNavigate, settings, patient, onLogout }) 
                 </div>
               </div>
             </div>
-            <button 
+            <button
               onClick={onLogout}
               className="flex items-center gap-2 bg-gray-100 hover:bg-red-50 hover:text-red-600 px-6 py-4 rounded-2xl font-black transition-all group"
             >

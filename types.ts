@@ -47,15 +47,17 @@ export interface Bill {
   totalAmount: number;
   status: 'PENDING' | 'PAID' | 'CANCELLED';
   createdAt: string;
+  department?: string;
   items: BillItem[];
 }
 
 export interface LabResult {
+  id?: string;
   name: string;
   value: string;
   unit: string;
-  referenceRange: string;
-  isAbnormal: boolean;
+  reference_range: string;
+  is_abnormal: boolean;
   category?: string;
 }
 
@@ -78,11 +80,20 @@ export interface Vitals {
 }
 
 export interface PrescriptionItem {
-  drugName: string;
+  drug_name: string;
   dosage: string;
   quantity: string;
   instruction: string;
   unit: string;
+}
+
+export interface MedicalImage {
+  id: string;
+  type: string;
+  url: string;
+  thumbnail: string;
+  description: string;
+  uploadDate: string;
 }
 
 export interface MedicalRecord {
@@ -107,6 +118,7 @@ export interface MedicalRecord {
   labResults: LabResult[];
   imagingResults: ImagingResult[];
   prescription: PrescriptionItem[];
+  images?: MedicalImage[];
 }
 
 export interface FeedbackData {
@@ -132,6 +144,9 @@ export interface PrinterConfig {
 }
 
 export type KioskType = 'REGISTRATION' | 'EXECUTION' | 'PAYMENT' | 'DRUG';
+
+export type RegistrationMode = 'FULL' | 'SCAN_ONLY' | 'QUICK_BUTTONS';
+export type ScanInputMode = 'CCCD' | 'RECORD_CODE' | 'AUTO';
 
 export interface EnabledModules {
   register: boolean;
@@ -161,31 +176,59 @@ export interface AppSettings {
   hospitalLogo: string;
   hotline: string;
   scannerMode: 'CAMERA' | 'QR_DEVICE' | 'CHIP_READER';
+  scanInputMode: ScanInputMode;
   kioskType: KioskType;
   kioskId: string;
   departmentCode: string;
 
   useArea: boolean;
+  areaId?: number;
   areaCode?: string;
+  areaName?: string;
   selectedRooms: string[];
   kioskName: string;
   ipAddress: string;
-  serverUrl: string;
+  serverUrl?: string;
+  adminPassword?: string;
+  counterId?: number;
+  counterName?: string;
 
   enableDepartmentSelection: boolean;
   enableMultiSpecialtySelection: boolean; // NEW: Allow selecting multiple specialties
+  registrationMode: RegistrationMode;
   enabledModules: EnabledModules;
   printerConfig: PrinterConfig;
+  callingTemplate?: string; // NEW: Template for calling message (e.g., "Mời bệnh nhân {name} số {number} đến quầy {counter}")
   adConfig: AdConfig;
 
   bankConfig: {
     bankBin: string;
     accountNo: string;
     accountName: string;
+    paymentApiUrl?: string;
   };
 }
 
-export type ViewState = 'HOME' | 'REGISTER' | 'PAYMENT' | 'HISTORY' | 'CATALOG' | 'FEEDBACK' | 'INTRO';
+export type ViewState = 'HOME' | 'REGISTER' | 'PAYMENT' | 'HISTORY' | 'CATALOG' | 'FEEDBACK' | 'INTRO' | 'ADMIN' | 'DISPLAY' | 'PORTAL' | 'CENTRAL_DISPLAY' | 'WORK_AREA';
+
+export interface ReceiptData {
+  billId: string;
+  patientName: string;
+  patientId: string;
+  dob?: string;
+  gender?: string;
+  address?: string;
+  items: {
+    name: string;
+    quantity: number;
+    price: number;
+    total: number;
+  }[];
+  totalAmount: number;
+  paymentMethod: string;
+  time: string;
+  transactionId?: string;
+}
 
 export interface TicketData {
   ticketNumber: string;
@@ -209,8 +252,11 @@ export interface TicketData {
   time: string;
   type: KioskType;
   isPriority?: boolean;
+  isQuickNumber?: boolean;
+  areaName?: string;
   roomname?: string;
   docNo?: string;
+  orders?: { name: string; category?: string }[];
 }
 
 export interface Province {
@@ -237,11 +283,18 @@ export interface Specialty {
 }
 
 export interface Area {
+  id?: string | number;
+  area_id?: number;
   code: string;
   name: string;
+  area_name?: string;
+  dept_id?: string;
 }
 
 export interface Room {
+  id?: string | number;
   code: string;
   name: string;
+  counter_id?: string | number;
+  counter_name?: string;
 }

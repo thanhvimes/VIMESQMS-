@@ -40,11 +40,11 @@ export const MOCK_RECORDS: MedicalRecord[] = [
       spo2: 98
     },
     labResults: [
-      { category: 'Huyết học', name: 'WBC (Bạch cầu)', value: '12.5', unit: 'G/L', referenceRange: '4.0-10.0', isAbnormal: true },
-      { category: 'Huyết học', name: 'RBC (Hồng cầu)', value: '4.8', unit: 'T/L', referenceRange: '3.8-5.3', isAbnormal: false },
-      { category: 'Huyết học', name: 'PLT (Tiểu cầu)', value: '250', unit: 'G/L', referenceRange: '150-450', isAbnormal: false },
-      { category: 'Sinh hóa', name: 'CRP hs', value: '15.0', unit: 'mg/L', referenceRange: '< 5.0', isAbnormal: true },
-      { category: 'Sinh hóa', name: 'AST (GOT)', value: '30', unit: 'U/L', referenceRange: '< 37', isAbnormal: false },
+      { category: 'Huyết học', name: 'WBC (Bạch cầu)', value: '12.5', unit: 'G/L', reference_range: '4.0-10.0', is_abnormal: true },
+      { category: 'Huyết học', name: 'RBC (Hồng cầu)', value: '4.8', unit: 'T/L', reference_range: '3.8-5.3', is_abnormal: false },
+      { category: 'Huyết học', name: 'PLT (Tiểu cầu)', value: '250', unit: 'G/L', reference_range: '150-450', is_abnormal: false },
+      { category: 'Sinh hóa', name: 'CRP hs', value: '15.0', unit: 'mg/L', reference_range: '< 5.0', is_abnormal: true },
+      { category: 'Sinh hóa', name: 'AST (GOT)', value: '30', unit: 'U/L', reference_range: '< 37', is_abnormal: false },
     ],
     imagingResults: [
       {
@@ -55,9 +55,9 @@ export const MOCK_RECORDS: MedicalRecord[] = [
       }
     ],
     prescription: [
-      { drugName: 'Augmentin 1g', quantity: '14', unit: 'Viên', dosage: 'Ngày uống 2 lần, mỗi lần 1 viên', instruction: 'Uống sau ăn no' },
-      { drugName: 'Acetylcystein 200mg', quantity: '20', unit: 'Gói', dosage: 'Ngày uống 2 lần, mỗi lần 1 gói', instruction: 'Hòa tan vào nước' },
-      { drugName: 'Esomeprazol 40mg', quantity: '14', unit: 'Viên', dosage: 'Ngày uống 1 lần, mỗi lần 1 viên', instruction: 'Uống trước ăn sáng 30 phút' },
+      { drug_name: 'Augmentin 1g', quantity: '14', unit: 'Viên', dosage: 'Ngày uống 2 lần, mỗi lần 1 viên', instruction: 'Uống sau ăn no' },
+      { drug_name: 'Acetylcystein 200mg', quantity: '20', unit: 'Gói', dosage: 'Ngày uống 2 lần, mỗi lần 1 gói', instruction: 'Hòa tan vào nước' },
+      { drug_name: 'Esomeprazol 40mg', quantity: '14', unit: 'Viên', dosage: 'Ngày uống 1 lần, mỗi lần 1 viên', instruction: 'Uống trước ăn sáng 30 phút' },
     ]
   },
   {
@@ -86,15 +86,15 @@ export const MOCK_RECORDS: MedicalRecord[] = [
       spo2: 99
     },
     labResults: [
-      { category: 'Sinh hóa', name: 'Glucose (Lúc đói)', value: '9.8', unit: 'mmol/L', referenceRange: '3.9-6.4', isAbnormal: true },
-      { category: 'Sinh hóa', name: 'HbA1c', value: '7.8', unit: '%', referenceRange: '< 6.5', isAbnormal: true },
-      { category: 'Sinh hóa', name: 'Cholesterol TP', value: '6.2', unit: 'mmol/L', referenceRange: '< 5.2', isAbnormal: true },
-      { category: 'Sinh hóa', name: 'Triglyceride', value: '2.5', unit: 'mmol/L', referenceRange: '< 1.7', isAbnormal: true },
+      { category: 'Sinh hóa', name: 'Glucose (Lúc đói)', value: '9.8', unit: 'mmol/L', reference_range: '3.9-6.4', is_abnormal: true },
+      { category: 'Sinh hóa', name: 'HbA1c', value: '7.8', unit: '%', reference_range: '< 6.5', is_abnormal: true },
+      { category: 'Sinh hóa', name: 'Cholesterol TP', value: '6.2', unit: 'mmol/L', reference_range: '< 5.2', is_abnormal: true },
+      { category: 'Sinh hóa', name: 'Triglyceride', value: '2.5', unit: 'mmol/L', reference_range: '< 1.7', is_abnormal: true },
     ],
     imagingResults: [],
     prescription: [
-      { drugName: 'Glucophage XR 750mg', quantity: '60', unit: 'Viên', dosage: 'Ngày uống 2 viên', instruction: 'Uống sau bữa ăn tối' },
-      { drugName: 'Atorvastatin 20mg', quantity: '30', unit: 'Viên', dosage: 'Ngày uống 1 viên', instruction: 'Uống buổi tối' },
+      { drug_name: 'Glucophage XR 750mg', quantity: '60', unit: 'Viên', dosage: 'Ngày uống 2 viên', instruction: 'Uống sau bữa ăn tối' },
+      { drug_name: 'Atorvastatin 20mg', quantity: '30', unit: 'Viên', dosage: 'Ngày uống 1 viên', instruction: 'Uống buổi tối' },
     ]
   }
 ];

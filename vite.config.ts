@@ -15,10 +15,17 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 3000,
       host: '0.0.0.0',
+      proxy: {
+        '/api': {
+          target: 'http://localhost:3001',
+          changeOrigin: true,
+          secure: false,
+        },
+      }
     },
     plugins: [react()],
     // QUAN TRỌNG: Sử dụng đường dẫn tương đối './' để App hoạt động được khi đóng gói thành APK (Android)
-    base: './', 
+    base: './',
     resolve: {
       alias: {
         "@": path.resolve(__dirname, "./"), // Adjusted to point to root

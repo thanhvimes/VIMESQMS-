@@ -13,10 +13,12 @@ const DEFAULT_FORM_DATA = {
     phone: '',
     dob: '',
     gender: 'Nam',
-    specialtyCodes: [] as string[], // Changed to array for multi-selection
+    specialtyCodes: [] as string[],
     province: '',
     ward: '',
-    detailedAddress: ''
+    detailedAddress: '',
+    isPriority: false,
+    priorityReason: '' // 'PREGNANT' | 'ELDERLY' | 'DISABLED' | ''
 };
 
 // Hàm hỗ trợ chuyển đổi DD/MM/YYYY sang YYYY-MM-DD để input date hiển thị được
@@ -58,6 +60,7 @@ export const useRegistrationLogic = (settings: AppSettings, onBack: () => void, 
     const [submitError, setSubmitError] = useState<ApiError | null>(null);
     const [pendingTicketData, setPendingTicketData] = useState<TicketData | null>(null);
     const [errors, setErrors] = useState<Record<string, string>>({});
+    const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
 
     const addLog = (msg: string) => {
         setDebugLogs(prev => [msg, ...prev].slice(0, 10));
@@ -280,6 +283,7 @@ export const useRegistrationLogic = (settings: AppSettings, onBack: () => void, 
         }
 
         setIsSubmitting(true);
+        setDuplicateWarning(null);
 
         try {
             // Get all selected specialties
@@ -292,6 +296,9 @@ export const useRegistrationLogic = (settings: AppSettings, onBack: () => void, 
 
             console.log(`[Registration] Creating ${selectedSpecs.length} ticket(s) for specialties:`, selectedSpecs.map(s => s.name));
 
+            let lastTicketNum = '';
+            const failedSpecs: string[] = [];
+
             // Loop through each selected specialty and create a ticket
             for (let i = 0; i < selectedSpecs.length; i++) {
                 const spec = selectedSpecs[i];
@@ -301,77 +308,92 @@ export const useRegistrationLogic = (settings: AppSettings, onBack: () => void, 
                     ticketNumber: '...',
                     patientName: formData.name,
                     identityNumber: formData.identityNumber,
+                    insuranceCard: formData.insuranceCard,
                     phone: formData.phone,
                     dob: apiDob,
                     gender: formData.gender,
                     address: fullAddress,
-                    department: spec.name, // Single specialty name for this ticket
-                    specialtyCode: spec.id, // Single specialty code
-                    specialtyCodes: [spec.id], // Array with single specialty
+                    department: spec.name,
+                    specialtyCode: spec.id,
+                    specialtyCodes: [spec.id],
                     kioskDeptCode: departmentCode,
                     time: new Date().toLocaleString('vi-VN'),
                     type: kioskType,
                     identityDate: apiIdDate,
                     provinceCode: formData.province,
-                    wardCode: formData.ward
+                    wardCode: formData.ward,
+                    isPriority: formData.isPriority
                 };
 
-                // Call API for this specialty
-                console.log(`[Registration] Calling API for specialty: ${spec.name}`);
-                const result = await apiCreateTicket(ticket, kioskId, false);
-                console.log(`[Registration] API Result for ${spec.name}:`, result);
+                try {
+                    const result = await apiCreateTicket(ticket, kioskId, false);
+                    console.log(`[Registration] API Result for ${spec.name}:`, result);
 
-                if (result.success) {
-                    const responseData = result.data || {};
-                    const extractedTicketNum = responseData.ticketNumber ||
-                        (responseData as any).ticket_number ||
-                        `T-${spec.id}-${Math.floor(Math.random() * 900 + 100)}`;
+                    if (result.success) {
+                        const responseData = result.data || {};
+                        const extractedTicketNum = responseData.ticketNumber ||
+                            (responseData as any).ticket_number ||
+                            `T-${spec.id}-${Math.floor(Math.random() * 900 + 100)}`;
 
-                    console.log(`[Registration] Success! Ticket for ${spec.name}: ${extractedTicketNum}`);
+                        console.log(`[Registration] Success! Ticket for ${spec.name}: ${extractedTicketNum}`);
 
-                    // Merge data from server
-                    const roomnameServer = (responseData as any).roomname || (responseData as any).room_name || '';
-                    const finalTicketForPrinting: TicketData = {
-                        ...ticket,
-                        ...responseData,
-                        ticketNumber: extractedTicketNum,
-                        roomname: roomnameServer.trim() !== '' ? roomnameServer : ticket.department,
-                        docNo: (responseData as any).doc_no || (responseData as any).docNo || '',
-                        patientId: (responseData as any).patient_id || (responseData as any).patientId || ticket.patientId,
-                        department: spec.name // Ensure department is the specialty name
-                    };
-
-                    // Print ticket for this specialty
-                    if (settings.printerConfig.enabled) {
-                        setPrinting(true);
-                        try {
-                            console.log(`[Registration] Printing ticket ${i + 1}/${selectedSpecs.length} for ${spec.name}`);
-                            await printTicket(finalTicketForPrinting, settings);
-                            console.log(`[Registration] Print completed for ${spec.name}`);
-                        } catch (printErr) {
-                            console.error(`[Registration] Printing Error for ${spec.name}:`, printErr);
-                        } finally {
-                            setPrinting(false);
+                        // Check duplicate warning from server
+                        if ((responseData as any).isDuplicate || (responseData as any).is_duplicate) {
+                            setDuplicateWarning(`Bạn đã có phiếu hẹn tại ${spec.name}. Đã in phiếu cũ.`);
                         }
-                    }
 
-                    // Store the last ticket number for display
-                    if (i === selectedSpecs.length - 1) {
-                        setTicketNum(extractedTicketNum);
+                        const roomnameServer = (responseData as any).roomname || (responseData as any).room_name || '';
+                        const finalTicketForPrinting: TicketData = {
+                            ...ticket,
+                            ...responseData,
+                            ticketNumber: extractedTicketNum,
+                            roomname: roomnameServer.trim() !== '' ? roomnameServer : ticket.department,
+                            docNo: (responseData as any).doc_no || (responseData as any).docNo || '',
+                            patientId: (responseData as any).patient_id || (responseData as any).patientId || ticket.patientId,
+                            department: spec.name,
+                            isPriority: formData.isPriority
+                        };
+
+                        if (settings.printerConfig.enabled) {
+                            setPrinting(true);
+                            try {
+                                console.log(`[Registration] Printing ticket ${i + 1}/${selectedSpecs.length} for ${spec.name}`);
+                                await printTicket(finalTicketForPrinting, settings);
+                            } catch (printErr) {
+                                console.error(`[Registration] Printing Error for ${spec.name}:`, printErr);
+                            } finally {
+                                setPrinting(false);
+                            }
+                        }
+
+                        lastTicketNum = extractedTicketNum;
+                    } else {
+                        failedSpecs.push(spec.name);
+                        console.warn(`[Registration] Failed for ${spec.name}`);
                     }
-                } else {
-                    throw new Error(`Failed to create ticket for ${spec.name}`);
+                } catch (specErr: any) {
+                    failedSpecs.push(spec.name);
+                    console.error(`[Registration] Error for ${spec.name}:`, specErr);
                 }
             }
 
-            // All tickets created successfully
-            console.log(`[Registration] All ${selectedSpecs.length} ticket(s) created and printed successfully`);
-            setSubmitted(true);
+            // Đặt kết quả cuối
+            if (lastTicketNum) {
+                setTicketNum(lastTicketNum);
+                setIsPriority(formData.isPriority);
+                setSubmitted(true);
+                if (failedSpecs.length > 0) {
+                    console.warn(`[Registration] Some specialties failed:`, failedSpecs);
+                }
+            } else {
+                throw new Error(`Không tạo được phiếu cho bất kỳ chuyên khoa nào.`);
+            }
 
         } catch (err: any) {
             console.error(`[Registration] Error during ticket creation:`, err);
             setSubmitError(new ApiError(err.message, 'NETWORK'));
         } finally {
+            // Đảm bảo isSubmitting luôn được reset
             setIsSubmitting(false);
         }
     };
@@ -380,6 +402,6 @@ export const useRegistrationLogic = (settings: AppSettings, onBack: () => void, 
         formData, setFormData, specialties, provinces, wards, isLoadingWards,
         submitted, printing, ticketNum, isPriority, scanStatus, manualMode, setManualMode,
         isSubmitting, submitError, pendingTicketData, processTicketCreation, setSubmitError,
-        handleRegistrationSubmit, isProcessing, errors, debugLogs, lastScanRaw
+        handleRegistrationSubmit, isProcessing, errors, debugLogs, lastScanRaw, duplicateWarning
     };
 };

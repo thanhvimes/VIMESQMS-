@@ -56,7 +56,14 @@ const Registration: React.FC<RegistrationProps> = ({ onBack, settings, globalPat
             <button onClick={onBack} className="p-3 bg-white rounded-full shadow-sm">
                 <ArrowLeft size={24} className="text-gray-700" />
             </button>
-            <h2 className="text-3xl font-extrabold text-gray-800">Đăng ký khám bệnh</h2>
+            <div>
+                <h2 className="text-3xl font-extrabold text-gray-800">Đăng ký khám bệnh</h2>
+                {logic.formData.isPriority && (
+                    <span className="inline-flex items-center gap-1.5 mt-1 text-xs font-black text-red-500 bg-red-50 border border-red-200 px-3 py-1 rounded-full uppercase tracking-wider animate-pulse">
+                        🔴 Ưu tiên — {logic.formData.priorityReason === 'PREGNANT' ? 'Thai phụ' : logic.formData.priorityReason === 'DISABLED' ? 'Người khuyết tật' : 'Người cao tuổi'}
+                    </span>
+                )}
+            </div>
         </div>
         
         {/* Nút bật Debug cho kỹ thuật */}
@@ -112,6 +119,7 @@ const Registration: React.FC<RegistrationProps> = ({ onBack, settings, globalPat
               isSubmitting={logic.isSubmitting}
               onSubmit={logic.handleRegistrationSubmit}
               settings={settings}
+              duplicateWarning={logic.duplicateWarning}
           />
       </div>
     </div>

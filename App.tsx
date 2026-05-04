@@ -9,6 +9,10 @@ import Introduction from './components/Introduction';
 import Payment from './components/Payment';
 import Screensaver from './components/Screensaver';
 import SettingsModal from './components/SettingsModal';
+import AdminDashboard from './components/admin/AdminDashboard';
+import CounterDisplay from './components/admin/CounterDisplay';
+import CentralDisplay from './components/admin/CentralDisplay';
+import Portal from './components/Portal';
 import { ViewState, AppSettings, PatientData } from './types';
 import { Phone, CheckCircle, Loader2, Sparkles, AlertCircle, XCircle } from 'lucide-react';
 import useHIDScanner from './hooks/useHIDScanner';
@@ -16,17 +20,19 @@ import { apiGetPatientFromHIS } from './services/apiService';
 
 const DEFAULT_SETTINGS: AppSettings = {
   hospitalName: 'BỆNH VIỆN ĐA KHOA TÂM ANH',
-  hospitalLogo: 'https://cdn-icons-png.flaticon.com/512/3063/3063176.png',
-  hotline: '1900 6868',
+  hospitalLogo: '/logo.png',
+  hotline: '1900 1000',
   scannerMode: 'QR_DEVICE',
+  scanInputMode: 'CCCD',
   kioskType: 'REGISTRATION',
-  kioskId: 'KIOSK-01',
+  registrationMode: 'FULL',
+  kioskId: 'K-01',
   departmentCode: 'KKB',
   useArea: false,
   selectedRooms: [],
   kioskName: 'Kiosk Sảnh Chính',
   ipAddress: '192.168.1.100',
-  serverUrl: 'localhost:3000',
+  serverUrl: `http://${window.location.hostname}:3001`,
   enableDepartmentSelection: true,
   enableMultiSpecialtySelection: false,
   enabledModules: {
@@ -43,12 +49,23 @@ const DEFAULT_SETTINGS: AppSettings = {
     bankBin: '970415',
     accountNo: '123456789',
     accountName: 'BENH VIEN TAM ANH'
-  }
+  },
+  callingTemplate: 'Mời bệnh nhân {name}, số thứ tự {ticket}, đến {counter}'
 };
 
 const App: React.FC = () => {
-  const [currentView, setCurrentView] = useState<ViewState>('HOME');
-  const [isIdle, setIsIdle] = useState(true);
+  const [currentView, setCurrentView] = useState<ViewState>(() => {
+    const path = window.location.pathname;
+    const isAdminPath = path.startsWith('/portal') || path.startsWith('/admin') || path.startsWith('/display');
+    if (path.startsWith('/portal')) return 'PORTAL';
+    if (path.startsWith('/admin')) return 'ADMIN';
+    if (path.startsWith('/display')) return 'DISPLAY';
+    return 'HOME';
+  });
+  const [isIdle, setIsIdle] = useState(() => {
+    const path = window.location.pathname;
+    return !(path.startsWith('/portal') || path.startsWith('/admin') || path.startsWith('/display'));
+  });
   const [patient, setPatient] = useState<PatientData | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [isGlobalIdentifying, setIsGlobalIdentifying] = useState(false);
@@ -65,16 +82,30 @@ const App: React.FC = () => {
     return saved ? { ...DEFAULT_SETTINGS, ...JSON.parse(saved) } : DEFAULT_SETTINGS;
   });
 
+  useEffect(() => {
+    const handleUpdate = () => {
+      const saved = localStorage.getItem('medikiosk_settings');
+      if (saved) {
+        setSettings(prev => ({ ...prev, ...JSON.parse(saved) }));
+      }
+    };
+    window.addEventListener('settingsUpdated', handleUpdate);
+    return () => window.removeEventListener('settingsUpdated', handleUpdate);
+  }, []);
+
   const resetIdleTimer = useCallback(() => {
     if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
-    if (showSettings || isGlobalIdentifying) return;
+    
+    // Disable idle reset for Portal, Admin, and Display views
+    const isAdminView = ['PORTAL', 'ADMIN', 'DISPLAY', 'CENTRAL_DISPLAY', 'WORK_AREA'].includes(currentView);
+    if (showSettings || isGlobalIdentifying || isAdminView) return;
 
     idleTimerRef.current = setTimeout(() => {
       setIsIdle(true);
       setPatient(null);
       setCurrentView('HOME');
     }, (settings.adConfig.screensaverDelaySeconds || 30) * 1000);
-  }, [settings.adConfig.screensaverDelaySeconds, showSettings, isGlobalIdentifying]);
+  }, [settings.adConfig.screensaverDelaySeconds, showSettings, isGlobalIdentifying, currentView]);
 
   useEffect(() => {
     const activityEvents = ['mousedown', 'mousemove', 'keypress', 'scroll', 'touchstart'];
@@ -388,7 +419,7 @@ const App: React.FC = () => {
         </div>
       )}
 
-      {isIdle ? (
+      {isIdle && !['PORTAL', 'ADMIN', 'DISPLAY', 'CENTRAL_DISPLAY', 'WORK_AREA'].includes(currentView) ? (
         <Screensaver
           onWake={() => setIsIdle(false)}
           onIdentify={() => { }}
@@ -398,20 +429,31 @@ const App: React.FC = () => {
         />
       ) : (
         <>
-          <SettingsModal isOpen={showSettings} onClose={() => setShowSettings(false)} currentSettings={settings} onSave={(s) => { setSettings(s); localStorage.setItem('medikiosk_settings', JSON.stringify(s)); }} />
+          <SettingsModal 
+            isOpen={showSettings} 
+            onClose={() => setShowSettings(false)} 
+            currentSettings={settings} 
+            onSave={async (s) => { 
+                setSettings(s); 
+                localStorage.setItem('medikiosk_settings', JSON.stringify(s)); 
+            }} 
+          />
 
-          <header className="bg-white shadow-sm border-b py-4 px-6 flex justify-between items-center z-50 min-h-[90px]">
-            <div className="flex items-center gap-4 cursor-pointer" onClick={() => setShowSettings(true)}>
-              <img src={settings.hospitalLogo} alt="Logo" className="w-16 h-16 object-contain" />
-              <h1 className="text-xl font-extrabold text-primary uppercase">{settings.hospitalName}</h1>
-            </div>
-            <div className="text-right flex items-center gap-6">
-              <div className="hidden md:block">
-                <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-1 text-right">Hỗ trợ khẩn cấp</p>
-                <p className="text-xl font-bold text-orange-500 flex items-center gap-1"><Phone size={18} /> {settings.hotline}</p>
+          {/* Global Header - Hidden for Portal and Admin views to maximize workspace */}
+          {!['PORTAL', 'ADMIN', 'DISPLAY', 'CENTRAL_DISPLAY', 'WORK_AREA'].includes(currentView) && (
+            <header className="bg-white shadow-sm border-b py-4 px-6 flex justify-between items-center z-50 min-h-[90px]">
+              <div className="flex items-center gap-4 cursor-pointer" onClick={() => setShowSettings(true)}>
+                <img src={settings.hospitalLogo} alt="Logo" className="w-16 h-16 object-contain" />
+                <h1 className="text-xl font-extrabold text-primary uppercase">{settings.hospitalName}</h1>
               </div>
-            </div>
-          </header>
+              <div className="text-right flex items-center gap-6">
+                <div className="hidden md:block">
+                  <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-1 text-right">Hỗ trợ khẩn cấp</p>
+                  <p className="text-xl font-bold text-orange-500 flex items-center gap-1"><Phone size={18} /> {settings.hotline}</p>
+                </div>
+              </div>
+            </header>
+          )}
 
           <main className="flex-1 overflow-hidden relative">
             {currentView === 'HOME' && <Home onNavigate={setCurrentView} settings={settings} patient={patient} onLogout={handleLogout} />}
@@ -421,6 +463,11 @@ const App: React.FC = () => {
             {currentView === 'CATALOG' && <Catalog onBack={() => setCurrentView('HOME')} />}
             {currentView === 'FEEDBACK' && <Feedback onBack={() => setCurrentView('HOME')} />}
             {currentView === 'INTRO' && <Introduction onBack={() => setCurrentView('HOME')} />}
+            {currentView === 'ADMIN' && <AdminDashboard onBack={() => setCurrentView('PORTAL')} settings={settings} />}
+            {currentView === 'WORK_AREA' && <AdminDashboard onBack={() => setCurrentView('PORTAL')} settings={settings} initialTab="ZONING" />}
+            {currentView === 'DISPLAY' && <CounterDisplay onBack={() => setCurrentView('PORTAL')} settings={settings} />}
+            {currentView === 'CENTRAL_DISPLAY' && <CentralDisplay onBack={() => setCurrentView('PORTAL')} settings={settings} />}
+            {currentView === 'PORTAL' && <Portal onNavigate={setCurrentView} settings={settings} onLogout={handleLogout} />}
           </main>
         </>
       )}

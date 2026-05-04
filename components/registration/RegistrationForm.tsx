@@ -1,6 +1,6 @@
 
 import React, { useState, useMemo } from 'react';
-import { User, CreditCard, Phone, Calendar, MapPin, Building2, ChevronRight, Loader2, Info, Search, X, CheckCircle2 } from 'lucide-react';
+import { User, CreditCard, Phone, Calendar, MapPin, Building2, ChevronRight, Loader2, Info, Search, X, CheckCircle2, ShieldCheck, AlertTriangle, Baby } from 'lucide-react';
 import { AppSettings, Specialty, Province, Ward } from '../../types';
 
 interface RegistrationFormProps {
@@ -14,10 +14,11 @@ interface RegistrationFormProps {
     isSubmitting: boolean;
     onSubmit: (e: React.FormEvent) => void;
     settings: AppSettings;
+    duplicateWarning?: string | null;
 }
 
 const RegistrationForm: React.FC<RegistrationFormProps> = ({
-    formData, setFormData, specialties, provinces, wards, isLoadingWards, errors, isSubmitting, onSubmit, settings
+    formData, setFormData, specialties, provinces, wards, isLoadingWards, errors, isSubmitting, onSubmit, settings, duplicateWarning
 }) => {
     const [showDeptModal, setShowDeptModal] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
@@ -264,25 +265,92 @@ const RegistrationForm: React.FC<RegistrationFormProps> = ({
                     </div>
                 </div>
 
-                <div className="mt-12">
+                <div className="mt-8 space-y-4">
+
+                    {/* SECTION ƯƠU TIÊN */}
+                    <div className={`p-6 rounded-3xl border-2 transition-all ${
+                        formData.isPriority
+                            ? 'bg-red-50 border-red-200'
+                            : 'bg-gray-50/50 border-gray-100'
+                    }`}>
+                        <div className="flex items-center justify-between mb-4">
+                            <div className="flex items-center gap-3">
+                                <ShieldCheck size={22} className={formData.isPriority ? 'text-red-500' : 'text-gray-400'} />
+                                <div>
+                                    <p className={`font-black text-base uppercase tracking-wider ${
+                                        formData.isPriority ? 'text-red-700' : 'text-gray-600'
+                                    }`}>Ưu tiên khám</p>
+                                    <p className="text-xs text-gray-400">Thai phụ, Người cao tuổi (≥70), Người khuyết tật</p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setFormData({ ...formData, isPriority: !formData.isPriority, priorityReason: !formData.isPriority ? 'ELDERLY' : '' })}
+                                className={`relative w-14 h-7 rounded-full transition-all ${
+                                    formData.isPriority ? 'bg-red-500' : 'bg-gray-300'
+                                }`}
+                            >
+                                <div className={`absolute top-[3px] left-[3px] bg-white w-[22px] h-[22px] rounded-full shadow transition-transform ${
+                                    formData.isPriority ? 'translate-x-7' : 'translate-x-0'
+                                }`} />
+                            </button>
+                        </div>
+
+                        {formData.isPriority && (
+                            <div className="flex gap-3 flex-wrap animate-fade-in">
+                                {[
+                                    { key: 'PREGNANT', label: 'Thai phụ', icon: <Baby size={16} /> },
+                                    { key: 'ELDERLY', label: 'Người cao tuổi', icon: <ShieldCheck size={16} /> },
+                                    { key: 'DISABLED', label: 'Người khuyết tật', icon: <ShieldCheck size={16} /> },
+                                ].map(({ key, label, icon }) => (
+                                    <button
+                                        key={key}
+                                        type="button"
+                                        onClick={() => setFormData({ ...formData, priorityReason: key })}
+                                        className={`flex items-center gap-2 px-5 py-2.5 rounded-xl border-2 font-black text-sm transition-all ${
+                                            formData.priorityReason === key
+                                                ? 'bg-red-500 border-red-500 text-white shadow-lg'
+                                                : 'bg-white border-gray-200 text-gray-600 hover:border-red-200'
+                                        }`}
+                                    >
+                                        {icon} {label}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Cảnh báo trùng phiếu */}
+                    {duplicateWarning && (
+                        <div className="flex items-center gap-3 bg-amber-50 border-2 border-amber-200 rounded-2xl p-4 animate-fade-in">
+                            <AlertTriangle size={22} className="text-amber-500 shrink-0" />
+                            <p className="text-amber-800 font-bold text-sm">{duplicateWarning}</p>
+                        </div>
+                    )}
+
                     <button
                         type="submit"
                         disabled={isSubmitting}
-                        className="w-full bg-gradient-to-r from-primary to-blue-700 text-white py-6 rounded-3xl text-3xl font-black shadow-2xl shadow-primary/30 hover:shadow-primary/40 hover:scale-[1.01] active:scale-95 transition-all flex items-center justify-center gap-4 disabled:opacity-70 disabled:scale-100"
+                        className={`w-full py-6 rounded-3xl text-3xl font-black shadow-2xl hover:scale-[1.01] active:scale-95 transition-all flex items-center justify-center gap-4 disabled:opacity-70 disabled:scale-100 ${
+                            formData.isPriority
+                                ? 'bg-gradient-to-r from-red-500 to-orange-600 text-white shadow-red-200'
+                                : 'bg-gradient-to-r from-primary to-blue-700 text-white shadow-primary/30'
+                        }`}
                     >
                         {isSubmitting ? (
                             <>
                                 <Loader2 className="animate-spin" size={32} />
-                                <span>ĐANG XỬ LÝ...</span>
+                                <span>ĐANG XỮ LÝ...</span>
                             </>
                         ) : (
                             <>
-                                <span>XÁC NHẬN ĐĂNG KÝ</span>
+                                {formData.isPriority && <ShieldCheck size={28} />}
+                                <span>{formData.isPriority ? 'XÁC NHẬN ƯU TIÊN' : 'XÁC NHẬN ĐĂNG KÝ'}</span>
                                 <ChevronRight size={32} className="animate-pulse" />
                             </>
                         )}
                     </button>
-                    <p className="text-center text-gray-400 font-bold mt-4 uppercase tracking-widest text-xs">
+                    <p className="text-center text-gray-400 font-bold mt-2 uppercase tracking-widest text-xs">
                         Kiểm tra kỹ thông tin trước khi in phiếu
                     </p>
                 </div>

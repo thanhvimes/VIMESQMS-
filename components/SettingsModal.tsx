@@ -1,12 +1,15 @@
 
 import React, { useState, useEffect } from 'react';
-import { Settings, Lock, Save, X, ScanBarcode, Monitor, Globe, Building2, MonitorPlay } from 'lucide-react';
+import { Settings, Lock, Save, X, ScanBarcode, Monitor, Globe, Building2, MonitorPlay, LayoutDashboard, ChevronRight, Volume2 } from 'lucide-react';
 import { AppSettings } from '../types';
 import BrandTab from './settings/BrandTab';
 import KioskTab from './settings/KioskTab';
 import NetworkTab from './settings/NetworkTab';
 import DeviceTab from './settings/DeviceTab';
 import AdsTab from './settings/AdsTab';
+import VoiceTab from './settings/VoiceTab';
+import { apiFetch } from '../services/apiService';
+
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -14,11 +17,14 @@ interface SettingsModalProps {
   currentSettings: AppSettings;
   onSave: (settings: AppSettings) => void;
   onPreviewScreensaver?: () => void;
+  onGoToAdmin?: () => void;
+  onGoToDisplay?: () => void;
 }
 
-type TabType = 'BRAND' | 'KIOSK' | 'ADS' | 'NETWORK' | 'DEVICE';
+type TabType = 'BRAND' | 'KIOSK' | 'ADS' | 'NETWORK' | 'DEVICE' | 'VOICE';
 
-const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, currentSettings, onSave, onPreviewScreensaver }) => {
+
+const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, currentSettings, onSave, onPreviewScreensaver, onGoToAdmin, onGoToDisplay }) => {
   const [password, setPassword] = useState('');
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [tempSettings, setTempSettings] = useState<AppSettings>(currentSettings);
@@ -41,12 +47,25 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, currentS
 
   if (!isOpen) return null;
 
-  const handleLogin = () => {
-    if (password === 'admin') {
-      setIsAuthenticated(true);
-      setError('');
-    } else {
-      setError('Mật khẩu không đúng. Vui lòng thử lại.');
+  const handleLogin = async () => {
+    try {
+      const response = await apiFetch('/api/admin/verify-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password })
+      });
+      
+      if (response.success) {
+        setIsAuthenticated(true);
+        setError('');
+        // Lưu vào localStorage để dùng cho các request API sau này
+        localStorage.setItem('vimes_admin_password', password);
+        window.dispatchEvent(new Event('adminAuthSuccess'));
+      } else {
+        setError(response.message || 'Mật khẩu không đúng!');
+      }
+    } catch (e: any) {
+      setError('Lỗi kết nối Server: ' + e.message);
     }
   };
 
@@ -134,6 +153,13 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, currentS
                     >
                         <ScanBarcode size={18} /> Thiết bị
                     </button>
+                    <button 
+                        onClick={() => setActiveTab('VOICE')}
+                        className={`py-3 px-5 rounded-t-xl font-bold text-sm uppercase tracking-wide transition-all flex items-center gap-2 whitespace-nowrap border-t border-x border-transparent mb-[-1px] ${activeTab === 'VOICE' ? 'bg-white/80 border-gray-200 text-primary shadow-sm' : 'text-gray-400 hover:text-gray-600 hover:bg-white/40'}`}
+                    >
+                        <Volume2 size={18} /> Âm thanh
+                    </button>
+
                 </div>
 
                 {/* Tab Content - Scrollable */}
@@ -165,10 +191,39 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, currentS
                     {activeTab === 'DEVICE' && (
                         <DeviceTab settings={tempSettings} onUpdate={setTempSettings} />
                     )}
+
+                    {activeTab === 'VOICE' && (
+                        <VoiceTab settings={tempSettings} onUpdate={setTempSettings} />
+                    )}
                 </div>
 
+
                 {/* Footer Actions - Fixed Bottom */}
-                <div className="p-6 border-t border-gray-200 bg-white/50 backdrop-blur-md shrink-0 z-10 shadow-[0_-5px_20px_rgba(0,0,0,0.05)]">
+                <div className="p-6 border-t border-gray-200 bg-white/50 backdrop-blur-md shrink-0 z-10 shadow-[0_-5px_20px_rgba(0,0,0,0.05)] flex flex-col gap-4">
+                    <div className="flex flex-col gap-3">
+                        <button
+                            onClick={onGoToAdmin}
+                            className="w-full flex items-center justify-between p-4 bg-slate-50 hover:bg-slate-100 rounded-xl text-slate-700 font-bold transition-all border border-slate-200"
+                        >
+                            <div className="flex items-center gap-3">
+                                <LayoutDashboard size={20} className="text-slate-500" />
+                                <span>Quản trị hệ thống (Admin)</span>
+                            </div>
+                            <ChevronRight size={18} className="text-slate-400" />
+                        </button>
+
+                        <button
+                            onClick={onGoToDisplay}
+                            className="w-full flex items-center justify-between p-4 bg-blue-50 hover:bg-blue-100 rounded-xl text-blue-700 font-bold transition-all border border-blue-200"
+                        >
+                            <div className="flex items-center gap-3">
+                                <Monitor size={20} className="text-blue-500" />
+                                <span>Màn hình gọi số (LCD)</span>
+                            </div>
+                            <ChevronRight size={18} className="text-blue-400" />
+                        </button>
+                    </div>
+
                     <button 
                         onClick={handleSave}
                         className="w-full bg-gradient-to-r from-cyan-600 to-blue-600 text-white py-5 rounded-xl font-bold hover:shadow-xl hover:scale-[1.01] transition-all flex items-center justify-center gap-3 shadow-lg active:scale-95 transform duration-150 text-xl"

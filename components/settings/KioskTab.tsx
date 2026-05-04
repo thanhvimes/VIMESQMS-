@@ -82,14 +82,14 @@ const KioskTab: React.FC<KioskTabProps> = ({ settings, onUpdate, onPreviewScreen
         });
     };
 
-    const handleToggleRoom = (roomCode: string) => {
+    const handleToggleRoom = (roomId: string) => {
         const currentSelected = settings.selectedRooms || [];
         let newSelected: string[];
 
-        if (currentSelected.includes(roomCode)) {
-            newSelected = currentSelected.filter(c => c !== roomCode);
+        if (currentSelected.includes(roomId)) {
+            newSelected = currentSelected.filter(c => c !== roomId);
         } else {
-            newSelected = [...currentSelected, roomCode];
+            newSelected = [...currentSelected, roomId];
         }
 
         onUpdate({ ...settings, selectedRooms: newSelected });
@@ -251,62 +251,69 @@ const KioskTab: React.FC<KioskTabProps> = ({ settings, onUpdate, onPreviewScreen
 
             {/* --- PHẦN 3: LOẠI HÌNH KIOSK --- */}
             <div className="bg-white p-8 rounded-2xl shadow-sm border border-gray-100">
-                <h5 className="font-bold text-gray-800 text-xl mb-6 flex items-center gap-2">
-                    <Activity className="text-blue-600" /> Loại hình Kiosk
-                </h5>
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                    <button
-                        onClick={() => onUpdate({ ...settings, kioskType: 'REGISTRATION' })}
-                        className={`p-6 rounded-2xl border-2 flex flex-col items-center justify-center gap-3 transition-all ${settings.kioskType === 'REGISTRATION' ? 'border-primary bg-cyan-50 text-primary ring-2 ring-primary ring-offset-2' : 'border-gray-100 hover:bg-gray-50 hover:border-gray-300'}`}
-                    >
-                        <div className={`p-4 rounded-full shadow-sm ${settings.kioskType === 'REGISTRATION' ? 'bg-white text-primary' : 'bg-gray-100 text-gray-400'}`}>
-                            <UserPlus size={28} />
-                        </div>
-                        <div className="text-center">
-                            <span className="block font-bold text-lg leading-tight">Lấy số Khám</span>
-                            <span className="text-[10px] opacity-70">Sảnh đón tiếp</span>
-                        </div>
-                    </button>
-
-                    <button
-                        onClick={() => onUpdate({ ...settings, kioskType: 'EXECUTION' })}
-                        className={`p-6 rounded-2xl border-2 flex flex-col items-center justify-center gap-3 transition-all ${settings.kioskType === 'EXECUTION' ? 'border-primary bg-cyan-50 text-primary ring-2 ring-primary ring-offset-2' : 'border-gray-100 hover:bg-gray-50 hover:border-gray-300'}`}
-                    >
-                        <div className={`p-4 rounded-full shadow-sm ${settings.kioskType === 'EXECUTION' ? 'bg-white text-primary' : 'bg-gray-100 text-gray-400'}`}>
-                            <Activity size={28} />
-                        </div>
-                        <div className="text-center">
-                            <span className="block font-bold text-lg leading-tight">Lấy số CLS</span>
-                            <span className="text-[10px] opacity-70">Khu Xét nghiệm</span>
-                        </div>
-                    </button>
-
-                    <button
-                        onClick={() => onUpdate({ ...settings, kioskType: 'PAYMENT' })}
-                        className={`p-6 rounded-2xl border-2 flex flex-col items-center justify-center gap-3 transition-all ${settings.kioskType === 'PAYMENT' ? 'border-primary bg-cyan-50 text-primary ring-2 ring-primary ring-offset-2' : 'border-gray-100 hover:bg-gray-50 hover:border-gray-300'}`}
-                    >
-                        <div className={`p-4 rounded-full shadow-sm ${settings.kioskType === 'PAYMENT' ? 'bg-white text-primary' : 'bg-gray-100 text-gray-400'}`}>
-                            <Wallet size={28} />
-                        </div>
-                        <div className="text-center">
-                            <span className="block font-bold text-lg leading-tight">Thanh toán</span>
-                            <span className="text-[10px] opacity-70">Quầy Thu ngân</span>
-                        </div>
-                    </button>
-
-                    <button
-                        onClick={() => onUpdate({ ...settings, kioskType: 'DRUG' })}
-                        className={`p-6 rounded-2xl border-2 flex flex-col items-center justify-center gap-3 transition-all ${settings.kioskType === 'DRUG' ? 'border-primary bg-cyan-50 text-primary ring-2 ring-primary ring-offset-2' : 'border-gray-100 hover:bg-gray-50 hover:border-gray-300'}`}
-                    >
-                        <div className={`p-4 rounded-full shadow-sm ${settings.kioskType === 'DRUG' ? 'bg-white text-primary' : 'bg-gray-100 text-gray-400'}`}>
-                            <FileText size={28} />
-                        </div>
-                        <div className="text-center">
-                            <span className="block font-bold text-lg leading-tight">Cấp thuốc</span>
-                            <span className="text-[10px] opacity-70">Nhà thuốc BN</span>
-                        </div>
-                    </button>
+                <div className="flex items-center gap-2 mb-6">
+                    <div className="w-1.5 h-6 bg-blue-600 rounded-full"></div>
+                    <h5 className="font-bold text-gray-800 text-xl uppercase tracking-tight">Loại hình Kiosk</h5>
                 </div>
+                
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                    {[
+                        { id: 'REGISTRATION', name: 'Lấy số Khám', sub: 'Sảnh đón tiếp', icon: <UserPlus size={28} />, color: 'text-blue-600' },
+                        { id: 'EXECUTION', name: 'Lấy số CLS', sub: 'Khu Xét nghiệm', icon: <Activity size={28} />, color: 'text-emerald-600' },
+                        { id: 'PAYMENT', name: 'Thanh toán', sub: 'Quầy Thu ngân', icon: <Wallet size={28} />, color: 'text-amber-600' },
+                        { id: 'DRUG', name: 'Cấp thuốc', sub: 'Nhà thuốc BN', icon: <FileText size={28} />, color: 'text-slate-600' }
+                    ].map(type => (
+                        <button
+                            key={type.id}
+                            onClick={() => onUpdate({ ...settings, kioskType: type.id as any })}
+                            className={`relative p-6 rounded-3xl border-2 flex flex-col items-center justify-center gap-3 transition-all duration-300 ${settings.kioskType === type.id 
+                                ? 'border-cyan-500 bg-cyan-50/30 shadow-[0_10px_25px_-5px_rgba(6,182,212,0.15)]' 
+                                : 'border-gray-100 bg-gray-50/50 hover:bg-gray-100 hover:border-gray-200'}`}
+                        >
+                            {settings.kioskType === type.id && (
+                                <div className="absolute top-3 right-3 text-cyan-600 animate-scale-in">
+                                    <CheckCircle size={20} fill="currentColor" className="text-white fill-cyan-500" />
+                                </div>
+                            )}
+                            <div className={`p-4 rounded-full shadow-sm transition-all ${settings.kioskType === type.id ? 'bg-white shadow-md scale-110' : 'bg-white'}`}>
+                                <span className={type.color}>{type.icon}</span>
+                            </div>
+                            <div className="text-center">
+                                <span className={`block font-bold text-lg leading-tight ${settings.kioskType === type.id ? 'text-cyan-900' : 'text-gray-700'}`}>{type.name}</span>
+                                <span className="text-[10px] text-gray-400 font-medium">{type.sub}</span>
+                            </div>
+                        </button>
+                    ))}
+                </div>
+
+                {/* Chế độ lấy số - chỉ hiển thị khi là REGISTRATION */}
+                {settings.kioskType === 'REGISTRATION' && (
+                    <div className="mt-10 pt-8 border-t border-gray-100 animate-fade-in">
+                        <div className="flex items-center gap-2 mb-4">
+                            <GitBranch size={20} className="text-emerald-600" />
+                            <h6 className="font-bold text-gray-800 text-base">Chế độ lấy số</h6>
+                        </div>
+                        
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            {[
+                                { id: 'FULL', title: '📋 Đầy đủ', desc: 'Quét CCCD → Form đăng ký → Chọn khoa → Gửi HIS' },
+                                { id: 'SCAN_ONLY', title: '📱 Quét nhanh', desc: 'Quét CCCD/BHYT → Cấp số tự động (1→N)' },
+                                { id: 'QUICK_BUTTONS', title: '⚡ Bấm nhanh', desc: 'Bấm nút trực tiếp → Cấp số (Nhanh / Ưu tiên)' }
+                            ].map(mode => (
+                                <button
+                                    key={mode.id}
+                                    onClick={() => onUpdate({ ...settings, registrationMode: mode.id as any })}
+                                    className={`p-5 rounded-2xl border-2 text-left transition-all duration-300 ${settings.registrationMode === mode.id 
+                                        ? 'border-emerald-400 bg-emerald-50/50 shadow-sm ring-4 ring-emerald-50' 
+                                        : 'border-gray-100 bg-gray-50/50 hover:bg-gray-100'}`}
+                                >
+                                    <span className={`block font-bold text-base ${settings.registrationMode === mode.id ? 'text-emerald-900' : 'text-gray-700'}`}>{mode.title}</span>
+                                    <span className="text-[11px] text-gray-500 leading-snug block mt-2 opacity-80">{mode.desc}</span>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )}
             </div>
 
             {/* --- PHẦN 4: ĐỊNH DANH & VỊ TRÍ --- */}
@@ -386,7 +393,9 @@ const KioskTab: React.FC<KioskTabProps> = ({ settings, onUpdate, onPreviewScreen
                                     >
                                         <option value="">-- Chọn Khu vực --</option>
                                         {areas.map(area => (
-                                            <option key={area.code} value={area.code}>{area.name}</option>
+                                            <option key={String(area.area_id || area.id)} value={String(area.area_id || area.id)}>
+                                                {area.area_name || area.name}
+                                            </option>
                                         ))}
                                     </select>
                                 </div>
@@ -413,11 +422,11 @@ const KioskTab: React.FC<KioskTabProps> = ({ settings, onUpdate, onPreviewScreen
                                     {enableRoomFilter && settings.areaCode ? (
                                         <div className="grid grid-cols-1 gap-2 max-h-48 overflow-y-auto pr-2 custom-scrollbar animate-fade-in">
                                             {rooms.map((room) => {
-                                                const isSelected = (settings.selectedRooms || []).includes(room.code);
+                                                const isSelected = (settings.selectedRooms || []).includes(String(room.id));
                                                 return (
                                                     <div
-                                                        key={room.code}
-                                                        onClick={() => handleToggleRoom(room.code)}
+                                                        key={String(room.id)}
+                                                        onClick={() => handleToggleRoom(String(room.id))}
                                                         className={`
                                                         flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-all select-none group
                                                         ${isSelected
@@ -427,7 +436,7 @@ const KioskTab: React.FC<KioskTabProps> = ({ settings, onUpdate, onPreviewScreen
                                                     >
                                                         <div className="flex items-center gap-3">
                                                             <div className={`w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-black transition-colors ${isSelected ? 'bg-blue-500 text-white' : 'bg-gray-200 text-gray-500 group-hover:bg-gray-300'}`}>
-                                                                {room.code.substring(0, 3)}
+                                                                {String(room.id).substring(0, 3)}
                                                             </div>
                                                             <span className={`text-sm font-bold ${isSelected ? 'text-blue-800' : 'text-gray-600'}`}>
                                                                 {room.name}

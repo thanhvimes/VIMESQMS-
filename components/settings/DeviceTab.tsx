@@ -1,7 +1,7 @@
 
 import React, { useState, useRef, useEffect } from 'react';
-import { ScanBarcode, Camera, Printer as PrinterIcon, Loader2, CheckCircle, AlertCircle, CreditCard, FileCode, Upload, RotateCcw, Eye, Usb, RefreshCw, ShieldCheck, Receipt, StickyNote, Terminal, Type } from 'lucide-react';
-import { AppSettings, PrinterConfig } from '../../types';
+import { ScanBarcode, Camera, Printer as PrinterIcon, Loader2, CheckCircle, AlertCircle, CreditCard, FileCode, Upload, RotateCcw, Eye, Usb, RefreshCw, ShieldCheck, Receipt, StickyNote, Terminal, Type, Hash, Zap } from 'lucide-react';
+import { AppSettings, PrinterConfig, ScanInputMode } from '../../types';
 import { printTicket, DEFAULT_HTML_TEMPLATE } from '../../services/printerService';
 import { DEFAULT_IMAGE_TEMPLATE } from '../../services/ticketTemplate';
 import { Capacitor } from '@capacitor/core';
@@ -187,6 +187,138 @@ const DeviceTab: React.FC<DeviceTabProps> = ({ settings, onUpdate }) => {
                         <Camera size={32} /> <span className="font-bold">Camera</span>
                     </button>
                 </div>
+            </div>
+
+            {/* SECTION: CHẾ ĐỘ DỮU LIỆU ĐẦU VÀO KHI QUÉT */}
+            <div className="bg-white p-8 rounded-2xl shadow-sm border border-gray-100 space-y-5">
+                <div className="flex items-start gap-3">
+                    <div className="bg-indigo-100 p-2 rounded-lg text-indigo-600 shrink-0">
+                        <CreditCard size={24} />
+                    </div>
+                    <div>
+                        <h5 className="font-bold text-gray-800 text-xl">Loại dữ liệu đầu vào khi quét</h5>
+                        <p className="text-sm text-gray-500 mt-0.5">
+                            Xác định loại mã đầu đọc sẽ nhận — quyết định luồng xử lý sau khi quét.
+                        </p>
+                    </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+
+                    {/* THẾ CCCD */}
+                    <button
+                        onClick={() => onUpdate({ ...settings, scanInputMode: 'CCCD' })}
+                        className={`relative p-6 rounded-2xl border-2 flex flex-col items-start gap-3 text-left transition-all ${
+                            settings.scanInputMode === 'CCCD'
+                                ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-200 shadow-md'
+                                : 'border-gray-100 hover:border-indigo-200 hover:bg-gray-50'
+                        }`}
+                    >
+                        {settings.scanInputMode === 'CCCD' && (
+                            <span className="absolute top-3 right-3 bg-indigo-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider">
+                                Đang dùng
+                            </span>
+                        )}
+                        <div className={`p-3 rounded-xl ${
+                            settings.scanInputMode === 'CCCD' ? 'bg-indigo-100 text-indigo-600' : 'bg-gray-100 text-gray-400'
+                        }`}>
+                            <CreditCard size={28} />
+                        </div>
+                        <div>
+                            <p className="font-black text-gray-800 text-base">Quét thẻ CCCD</p>
+                            <p className="text-xs text-gray-500 mt-1 leading-relaxed">
+                                Thẻ CCCD gắn chip, QR mước 2.<br/>
+                                <span className="font-semibold text-indigo-600">🏥 Sảnh tiếp đón, khu khám bệnh</span>
+                            </p>
+                        </div>
+                    </button>
+
+                    {/* MÃ HỒ SƠ */}
+                    <button
+                        onClick={() => onUpdate({ ...settings, scanInputMode: 'RECORD_CODE' })}
+                        className={`relative p-6 rounded-2xl border-2 flex flex-col items-start gap-3 text-left transition-all ${
+                            settings.scanInputMode === 'RECORD_CODE'
+                                ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-200 shadow-md'
+                                : 'border-gray-100 hover:border-emerald-200 hover:bg-gray-50'
+                        }`}
+                    >
+                        {settings.scanInputMode === 'RECORD_CODE' && (
+                            <span className="absolute top-3 right-3 bg-emerald-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider">
+                                Đang dùng
+                            </span>
+                        )}
+                        <div className={`p-3 rounded-xl ${
+                            settings.scanInputMode === 'RECORD_CODE' ? 'bg-emerald-100 text-emerald-600' : 'bg-gray-100 text-gray-400'
+                        }`}>
+                            <Hash size={28} />
+                        </div>
+                        <div>
+                            <p className="font-black text-gray-800 text-base">Quét mã Hồ sơ</p>
+                            <p className="text-xs text-gray-500 mt-1 leading-relaxed">
+                                Barcode / mã in trên phiếu chỉ định.<br/>
+                                <span className="font-semibold text-emerald-600">🧪 XN, CNHA, Nhà thuốc</span>
+                            </p>
+                        </div>
+                    </button>
+
+                    {/* TỰ ĐỘNG */}
+                    <button
+                        onClick={() => onUpdate({ ...settings, scanInputMode: 'AUTO' })}
+                        className={`relative p-6 rounded-2xl border-2 flex flex-col items-start gap-3 text-left transition-all ${
+                            settings.scanInputMode === 'AUTO'
+                                ? 'border-amber-500 bg-amber-50 ring-2 ring-amber-200 shadow-md'
+                                : 'border-gray-100 hover:border-amber-200 hover:bg-gray-50'
+                        }`}
+                    >
+                        {settings.scanInputMode === 'AUTO' && (
+                            <span className="absolute top-3 right-3 bg-amber-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider">
+                                Đang dùng
+                            </span>
+                        )}
+                        <div className={`p-3 rounded-xl ${
+                            settings.scanInputMode === 'AUTO' ? 'bg-amber-100 text-amber-600' : 'bg-gray-100 text-gray-400'
+                        }`}>
+                            <Zap size={28} />
+                        </div>
+                        <div>
+                            <p className="font-black text-gray-800 text-base">Tự động</p>
+                            <p className="text-xs text-gray-500 mt-1 leading-relaxed">
+                                Nhận cả CCCD lẫn mã hồ sơ.<br/>
+                                <span className="font-semibold text-amber-600">⚡ Dự phòng — kém chính xác hơn</span>
+                            </p>
+                        </div>
+                    </button>
+
+                </div>
+
+                {/* Mô tả chi tiết chế độ đang chọn */}
+                {settings.scanInputMode === 'CCCD' && (
+                    <div className="bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800 flex items-start gap-3 animate-fade-in">
+                        <CreditCard size={18} className="shrink-0 mt-0.5" />
+                        <div>
+                            <p className="font-bold mb-1">ℹ️ Chế độ Quét CCCD đang hoạt động</p>
+                            <p className="text-indigo-600">Hệ thống chỉ xử lý dữ liệu từ thẻ CCCD chip (12 số, ngăn cách '|') hoặc QR BHYT. Nếu quét barcode mã hồ sơ sẽ bị từ chối hoàn toàn.</p>
+                        </div>
+                    </div>
+                )}
+                {settings.scanInputMode === 'RECORD_CODE' && (
+                    <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-4 text-sm text-emerald-800 flex items-start gap-3 animate-fade-in">
+                        <Hash size={18} className="shrink-0 mt-0.5" />
+                        <div>
+                            <p className="font-bold mb-1">ℹ️ Chế độ Quét Mã Hồ sơ đang hoạt động</p>
+                            <p className="text-emerald-600">Hệ thống chỉ xử lý chuỗi barcode 4-30 ký tự (chữ-số, gạch ngang). Dùng tại khu xét nghiệm, CNHA, Nhà thuốc. Nếu quét CCCD chip sẽ bị bỏ qua.</p>
+                        </div>
+                    </div>
+                )}
+                {settings.scanInputMode === 'AUTO' && (
+                    <div className="bg-amber-50 border border-amber-100 rounded-xl p-4 text-sm text-amber-800 flex items-start gap-3 animate-fade-in">
+                        <Zap size={18} className="shrink-0 mt-0.5" />
+                        <div>
+                            <p className="font-bold mb-1">⚠️ Chế độ Tự động đang hoạt động</p>
+                            <p className="text-amber-700">Thử nhận dạng CCCD trước, nếu không khớp sẽ thử mã hồ sơ. Chỉ dùng khi khu vực cần đồng thời cả hai loại — có thể chậm hơn.</p>
+                        </div>
+                    </div>
+                )}
             </div>
 
             <div className="bg-white p-8 rounded-2xl shadow-sm border border-gray-100 space-y-6">

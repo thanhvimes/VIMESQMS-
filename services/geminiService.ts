@@ -11,7 +11,7 @@ export const explainMedicalRecord = async (record: MedicalRecord): Promise<strin
       Thông tin khám:
       - Chẩn đoán: ${record.diagnosis}
       - Kết quả xét nghiệm:
-      ${record.labResults.map(r => `- ${r.name}: ${r.value} ${r.unit} (${r.isAbnormal ? 'Bất thường' : 'Bình thường'})`).join('\n')}
+      ${record.labResults.map(r => `- ${r.name}: ${r.value} ${r.unit} (${r.is_abnormal ? 'Bất thường' : 'Bình thường'})`).join('\n')}
       
       Hãy tập trung giải thích các chỉ số bất thường và đưa ra lời khuyên chung về lối sống dựa trên chẩn đoán (không kê đơn thuốc, chỉ khuyên về chế độ ăn/nghỉ ngơi). Giọng văn an ủi, động viên. Dưới 150 từ.
     `;

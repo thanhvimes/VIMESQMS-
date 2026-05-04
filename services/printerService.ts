@@ -2,6 +2,8 @@ import { AppSettings, TicketData } from "../types";
 import Printer from "../src/plugins/PrinterPlugin";
 import html2canvas from "html2canvas";
 import { generateTicketHTMLForCanvas } from "./ticketTemplate";
+import { generateReceiptHTMLForCanvas } from "./receiptTemplate";
+import { ReceiptData } from "../types";
 import { Capacitor } from '@capacitor/core';
 
 /**
@@ -167,9 +169,26 @@ export const printTicket = async (data: TicketData, settings: AppSettings, onLog
         addBytes([0x1B, 0x45, 0x00]); // Bold Off
         addText("--------------------------------\n\n");
 
+        let ticketTitleRaw = "PHIẾU ĐĂNG KÝ KHÁM";
+        let roomLabelRaw = "PHÒNG KHÁM: ";
+
+        if (data.isQuickNumber) {
+            ticketTitleRaw = data.isPriority ? "SỐ ƯU TIÊN" : "SỐ THỨ TỰ";
+            roomLabelRaw = "PHÒNG/QUẦY: ";
+        } else if (data.type === 'EXECUTION') {
+            ticketTitleRaw = "SỐ THỨ TỰ CẬN LÂM SÀNG";
+            roomLabelRaw = "PHÒNG THỰC HIỆN: ";
+        } else if (data.type === 'PAYMENT') {
+            ticketTitleRaw = "SỐ THỨ TỰ THANH TOÁN";
+            roomLabelRaw = "QUẦY THU NGÂN: ";
+        } else if (data.type === 'DRUG') {
+            ticketTitleRaw = "SỐ THỨ TỰ NHẬN THUỐC";
+            roomLabelRaw = "QUẦY PHÁT THUỐC: ";
+        }
+
         // Title
         addBytes([0x1B, 0x45, 0x01]); // Bold On
-        addText(processText("PHIẾU ĐĂNG KÝ KHÁM") + "\n");
+        addText(processText(ticketTitleRaw) + "\n");
 
         // Ticket Number (Big Font)
         addBytes([0x1D, 0x21, 0x11]);
@@ -181,7 +200,7 @@ export const printTicket = async (data: TicketData, settings: AppSettings, onLog
         // Body
         addBytes([0x1B, 0x61, 0x00]); // Left
         addBytes([0x1B, 0x45, 0x01]); addText(processText("BỆNH NHÂN: ")); addBytes([0x1B, 0x45, 0x00]); addText(pName + "\n");
-        addBytes([0x1B, 0x45, 0x01]); addText(processText("PHÒNG KHÁM: ")); addBytes([0x1B, 0x45, 0x00]); addText(dept + "\n");
+        addBytes([0x1B, 0x45, 0x01]); addText(processText(roomLabelRaw)); addBytes([0x1B, 0x45, 0x00]); addText(dept + "\n");
         addBytes([0x1B, 0x45, 0x01]); addText(processText("THỜI GIAN: ")); addBytes([0x1B, 0x45, 0x00]); addText(data.time + "\n\n");
 
         // Footer
@@ -361,6 +380,45 @@ export const printTicketAsImage = async (
     } catch (e: any) {
         if (onLog) onLog(`❌ LỖI IN: ${e.message || JSON.stringify(e)}`);
         console.error("Image print error:", e);
+        return false;
+    }
+};
+
+/**
+ * Print receipt as image (bitmap)
+ */
+export const printReceiptAsImage = async (
+    data: ReceiptData,
+    settings: AppSettings,
+    onLog?: (m: string) => void
+): Promise<boolean> => {
+    if (!settings.printerConfig.enabled) return false;
+
+    try {
+        if (onLog) onLog("🖼️ Chế độ: In biên lai (Image Mode)");
+        if (onLog) onLog("Đang tạo mẫu biên lai...");
+
+        // Generate HTML template
+        const html = generateReceiptHTMLForCanvas(data, settings);
+
+        if (onLog) onLog("Đang render HTML thành ảnh...");
+
+        // Render to canvas
+        const canvas = await renderHTMLToCanvas(html);
+
+        if (onLog) onLog(`Kích thước ảnh: ${canvas.width}x${canvas.height}px`);
+        if (onLog) onLog("Đang chuyển đổi sang bitmap...");
+
+        // Convert to bitmap commands
+        const bitmapCommands = canvasToBitmapCommands(canvas);
+
+        if (onLog) onLog(`Kích thước bitmap: ${bitmapCommands.length} bytes`);
+
+        // Send to printer
+        return await sendToPrinter(bitmapCommands, settings, onLog);
+    } catch (e: any) {
+        if (onLog) onLog(`❌ LỖI IN: ${e.message || JSON.stringify(e)}`);
+        console.error("Receipt image print error:", e);
         return false;
     }
 };

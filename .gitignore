@@ -22,3 +22,25 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Agent metadata
+.agent/
+
+# Temporary scratch and test files
+scratch_*.js
+server/scratch/
+server/scratch_*.js
+server/test_*.js
+server/debug_*.js
+server/_*.js
+server/check_cols.js
+server/migrate_payment.js
+server/upgrade_funcs.js
+preview.html
+preview_script.js
+test.mp3
+
+# Android backups and generated files
+android/**_old*/
+android/app/build_old_*/
+android/app/src/main/assets/
