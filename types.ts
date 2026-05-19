@@ -143,7 +143,7 @@ export interface PrinterConfig {
   webProxyUrl?: string; // Optional: URL of a local print proxy for web-only environments
 }
 
-export type KioskType = 'REGISTRATION' | 'EXECUTION' | 'PAYMENT' | 'DRUG';
+export type KioskType = 'RECEPTION' | 'REGISTRATION' | 'EXECUTION' | 'SAMPLING' | 'PAYMENT' | 'DRUG';
 
 export type RegistrationMode = 'FULL' | 'SCAN_ONLY' | 'QUICK_BUTTONS';
 export type ScanInputMode = 'CCCD' | 'RECORD_CODE' | 'AUTO';

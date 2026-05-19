@@ -14,39 +14,75 @@ class QueueManager {
         try {
             await client.query('BEGIN');
 
+            let areaId = null;
+            let counterName = '';
+            let deptCode = null;
+
             // BƯỚC 1: Tìm khu vực và tên quầy
             const counterRes = await client.query('SELECT area_id, counter_name FROM kiosk_counters WHERE counter_id = $1', [counterId]);
             if (counterRes.rows.length === 0) {
-                await client.query('ROLLBACK');
-                throw new Error('Không tìm thấy quầy');
+                // Thử tìm trong hms_roomlist (Room-based)
+                const roomRes = await client.query('SELECT hrl_name, hrl_deptid::text as dept_code FROM hms_roomlist WHERE hrl_id::text = $1::text', [counterId]);
+                if (roomRes.rows.length > 0) {
+                    counterName = roomRes.rows[0].hrl_name;
+                    deptCode = roomRes.rows[0].dept_code;
+                } else {
+                    // Fallback mặc định
+                    counterName = 'Phòng khám ' + counterId;
+                }
+            } else {
+                areaId = counterRes.rows[0].area_id;
+                counterName = counterRes.rows[0].counter_name;
             }
-            const areaId = counterRes.rows[0].area_id;
-            const counterName = counterRes.rows[0].counter_name;
 
             // BƯỚC 2: Hoàn tất bệnh nhân cũ (nếu có)
             await client.query("UPDATE kiosk_quick_tickets SET status = 'SERVED', served_at = NOW() WHERE room_id = $1 AND status = 'CALLING'", [counterId]);
 
-            // BƯỚC 3: TÌM BỆNH NHÂN TIẾP THEO (Ưu tiên gán cho quầy mình, nếu không có thì tìm trong cùng Khu vực)
-            const nextPatient = await client.query(`
-                SELECT id, ticket_number, patient_name
-                FROM kiosk_quick_tickets
-                WHERE status = 'WAITING' 
-                AND created_at >= CURRENT_DATE
-                AND is_priority = $2
-                AND (
-                    room_id = $1 -- Ưu tiên phiếu gán cho mình
-                    OR 
-                    (area_id = $3 AND (room_id IS NULL OR room_id = 0 OR room_id != $1)) -- Hoặc phiếu cùng khu vực
-                    OR
-                    (area_id IS NULL OR area_id = 0) -- Hoặc phiếu chung
-                )
-                AND ($4::text IS NULL OR kiosk_type = $4) -- Lọc theo loại nghiệp vụ
-                ORDER BY 
-                    CASE WHEN room_id = $1 THEN 0 ELSE 1 END, -- Ưu tiên số 1 cho phiếu của mình
-                    id ASC
-                LIMIT 1
-                FOR UPDATE SKIP LOCKED
-            `, [counterId, isPriority === true, areaId, type]);
+            // BƯỚC 3: TÌM BỆNH NHÂN TIẾP THEO
+            let nextPatient;
+            if (type === 'EXECUTION' && deptCode) {
+                // Room-based: Lọc theo phòng chỉ định và khoa (dept_code)
+                nextPatient = await client.query(`
+                    SELECT id, ticket_number, patient_name
+                    FROM kiosk_quick_tickets
+                    WHERE status = 'WAITING' 
+                    AND created_at >= CURRENT_DATE
+                    AND is_priority = $2
+                    AND (
+                        room_id = $1 -- Bệnh nhân được chỉ định đích danh phòng này
+                        OR 
+                        (dept_code = $3 AND (room_id IS NULL OR room_id = 0 OR room_id != $1)) -- Hoặc bệnh nhân cùng khoa
+                    )
+                    AND kiosk_type = 'EXECUTION'
+                    ORDER BY 
+                        CASE WHEN room_id = $1 THEN 0 ELSE 1 END,
+                        id ASC
+                    LIMIT 1
+                    FOR UPDATE SKIP LOCKED
+                `, [counterId, isPriority === true, deptCode]);
+            } else {
+                // Counter-based: Hoạt động như cũ
+                nextPatient = await client.query(`
+                    SELECT id, ticket_number, patient_name
+                    FROM kiosk_quick_tickets
+                    WHERE status = 'WAITING' 
+                    AND created_at >= CURRENT_DATE
+                    AND is_priority = $2
+                    AND (
+                        room_id = $1 -- Ưu tiên phiếu gán cho mình
+                        OR 
+                        (area_id = $3 AND (room_id IS NULL OR room_id = 0 OR room_id != $1)) -- Hoặc phiếu cùng khu vực
+                        OR
+                        (area_id IS NULL OR area_id = 0) -- Hoặc phiếu chung
+                    )
+                    AND ($4::text IS NULL OR kiosk_type = $4) -- Lọc theo loại nghiệp vụ
+                    ORDER BY 
+                        CASE WHEN room_id = $1 THEN 0 ELSE 1 END, -- Ưu tiên số 1 cho phiếu của mình
+                        id ASC
+                    LIMIT 1
+                    FOR UPDATE SKIP LOCKED
+                `, [counterId, isPriority === true, areaId, type]);
+            }
 
             if (nextPatient.rows.length === 0) {
                 await client.query('COMMIT');
@@ -66,14 +102,14 @@ class QueueManager {
             
             const calledTicket = updated.rows[0];
             
-            // Phát tín hiệu Real-time vào Kênh của Khu vực đó
+            // Phát tín hiệu Real-time
             broadcast({ 
                 type: 'NEW_CALL', 
                 areaId: areaId, 
                 ticket: calledTicket, 
                 counterId: counterId,
                 counterName: counterName
-            }, areaId);
+            }, areaId || 'global');
 
             // Đồng thời báo cho global để Monitor tổng thấy
             broadcast({ 

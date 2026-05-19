@@ -128,8 +128,10 @@ const Portal: React.FC<PortalProps> = ({ onNavigate, settings, onLogout }) => {
 
   const getServiceLabel = (type: KioskType) => {
     switch(type) {
+      case 'RECEPTION': return 'Tiếp đón';
       case 'REGISTRATION': return 'Đăng ký khám bệnh';
       case 'EXECUTION': return 'Thực hiện chỉ định';
+      case 'SAMPLING': return 'Lấy mẫu XN';
       case 'PAYMENT': return 'Thanh toán viện phí';
       case 'DRUG': return 'Lĩnh thuốc';
       default: return 'Loại dịch vụ';
@@ -215,8 +217,10 @@ const Portal: React.FC<PortalProps> = ({ onNavigate, settings, onLogout }) => {
                     onChange={(e) => handleSelectService(e.target.value as KioskType)}
                     className="bg-transparent px-1 py-0.5 text-xs font-black text-slate-700 appearance-none focus:outline-none cursor-pointer uppercase tracking-wider min-w-[160px]"
                 >
+                    <option value="RECEPTION">Tiếp đón</option>
                     <option value="REGISTRATION">Đăng ký khám bệnh</option>
                     <option value="EXECUTION">Thực hiện chỉ định</option>
+                    <option value="SAMPLING">Lấy mẫu XN</option>
                     <option value="PAYMENT">Thanh toán viện phí</option>
                     <option value="DRUG">Lĩnh thuốc</option>
                 </select>

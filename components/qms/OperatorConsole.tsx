@@ -17,7 +17,11 @@ import {
   Search,
   Settings,
   LogOut,
-  ArrowLeft
+  ArrowLeft,
+  Briefcase,
+  ChevronDown,
+  Layers,
+  MapPin
 } from 'lucide-react';
 import { apiFetch } from '../../services/apiService';
 import { AppSettings, KioskType } from '../../types';
@@ -36,31 +40,140 @@ const OperatorConsole: React.FC<OperatorConsoleProps> = ({ settings, counterId, 
   const [loading, setLoading] = useState(false);
   const [stats, setStats] = useState({ waiting: 0, served: 0, avgTime: 0 });
   const [activeTab, setActiveTab] = useState<'WAITING' | 'HISTORY' | 'TRANSFER'>('WAITING');
-  const [selectedService] = useState<KioskType>(() => {
-    return (localStorage.getItem('vimes_selected_service') as KioskType) || 'REGISTRATION';
+
+  // Dynamic Console States
+  const [departments, setDepartments] = useState<any[]>([]);
+  const [selectedDept, setSelectedDept] = useState<string>(() => {
+    return localStorage.getItem('vimes_operator_dept') || 'KKB';
+  });
+  const [rooms, setRooms] = useState<any[]>([]);
+  const [counters, setCounters] = useState<any[]>([]);
+
+  const [activeService, setActiveService] = useState<KioskType>(() => {
+    return (localStorage.getItem('vimes_operator_service') as KioskType) || 
+           (localStorage.getItem('vimes_selected_service') as KioskType) || 
+           'REGISTRATION';
   });
 
-  // Load Initial Data
+  const [activeCounterId, setActiveCounterId] = useState<number>(() => {
+    const saved = localStorage.getItem('vimes_operator_counter_id');
+    return saved ? parseInt(saved) : counterId || 1;
+  });
+
+  const [activeCounterName, setActiveCounterName] = useState<string>(() => {
+    return localStorage.getItem('vimes_operator_counter_name') || counterName || 'Quầy số 1';
+  });
+
+  // Fetch Departments, Rooms, and Counters
+  useEffect(() => {
+    apiFetch('/api/departments').then(data => {
+      if (Array.isArray(data)) setDepartments(data);
+    }).catch(e => console.error('Error fetching depts:', e));
+    
+    apiFetch('/api/public/counters').then(data => {
+      if (Array.isArray(data)) setCounters(data);
+    }).catch(e => console.error('Error fetching counters:', e));
+  }, []);
+
+  useEffect(() => {
+    if (selectedDept) {
+      apiFetch(`/api/departments/${selectedDept}/rooms`).then(data => {
+        if (Array.isArray(data)) setRooms(data);
+      }).catch(e => console.error('Error fetching rooms:', e));
+    }
+  }, [selectedDept]);
+
+  // Load Queue Data
   const loadData = useCallback(async () => {
     try {
-      const waiting = await apiFetch(`/api/queue/waiting-list/${counterId}?type=${selectedService}`);
+      const waiting = await apiFetch(`/api/queue/waiting-list/${activeCounterId}?type=${activeService}`);
       if (Array.isArray(waiting)) setWaitingList(waiting);
       
-      const statsData = await apiFetch(`/api/queue/stats/${counterId}?type=${selectedService}`);
-      if (statsData) setStats(statsData);
-
-      const historyData = await apiFetch(`/api/queue/history/${counterId}?type=${selectedService}`);
+      const statsData = await apiFetch(`/api/queue/stats/${activeCounterId}?type=${activeService}`);
+      if (statsData && statsData.data) {
+        const computedStats = {
+          waiting: (statsData.data.normal_waiting || 0) + (statsData.data.priority_waiting || 0),
+          served: statsData.data.total_served_today || 0,
+          avgTime: 5
+        };
+        setStats(computedStats);
+      }
+      
+      const historyData = await apiFetch(`/api/queue/history/${activeCounterId}?type=${activeService}`);
       if (Array.isArray(historyData)) setHistory(historyData);
     } catch (e) {
       console.error('Error loading data:', e);
     }
-  }, [counterId, selectedService]);
+  }, [activeCounterId, activeService]);
 
   useEffect(() => {
     loadData();
     const interval = setInterval(loadData, 10000);
     return () => clearInterval(interval);
   }, [loadData]);
+
+  // Handle Selector Changes
+  const handleServiceChange = (service: KioskType) => {
+    setActiveService(service);
+    localStorage.setItem('vimes_operator_service', service);
+    
+    if (service === 'EXECUTION') {
+      if (rooms.length > 0) {
+        const r = rooms[0];
+        setActiveCounterId(parseInt(r.id));
+        setActiveCounterName(r.name);
+        localStorage.setItem('vimes_operator_counter_id', r.id.toString());
+        localStorage.setItem('vimes_operator_counter_name', r.name);
+      }
+    } else {
+      if (counters.length > 0) {
+        const c = counters[0];
+        setActiveCounterId(c.counter_id);
+        setActiveCounterName(c.counter_name);
+        localStorage.setItem('vimes_operator_counter_id', c.counter_id.toString());
+        localStorage.setItem('vimes_operator_counter_name', c.counter_name);
+      }
+    }
+  };
+
+  const handleDeptChange = (deptId: string) => {
+    setSelectedDept(deptId);
+    localStorage.setItem('vimes_operator_dept', deptId);
+    
+    apiFetch(`/api/departments/${deptId}/rooms`).then(data => {
+      if (Array.isArray(data) && data.length > 0) {
+        setRooms(data);
+        if (activeService === 'EXECUTION') {
+          const r = data[0];
+          setActiveCounterId(parseInt(r.id));
+          setActiveCounterName(r.name);
+          localStorage.setItem('vimes_operator_counter_id', r.id.toString());
+          localStorage.setItem('vimes_operator_counter_name', r.name);
+        }
+      }
+    });
+  };
+
+  const handleRoomChange = (roomIdStr: string) => {
+    const room = rooms.find(r => String(r.id) === roomIdStr);
+    if (room) {
+      const idNum = parseInt(room.id);
+      setActiveCounterId(idNum);
+      setActiveCounterName(room.name);
+      localStorage.setItem('vimes_operator_counter_id', room.id.toString());
+      localStorage.setItem('vimes_operator_counter_name', room.name);
+    }
+  };
+
+  const handleCounterChange = (counterIdStr: string) => {
+    const counter = counters.find(c => String(c.counter_id) === counterIdStr);
+    if (counter) {
+      setActiveCounterId(counter.counter_id);
+      setActiveCounterName(counter.counter_name);
+      localStorage.setItem('vimes_operator_counter_id', counter.counter_id.toString());
+      localStorage.setItem('vimes_operator_counter_name', counter.counter_name);
+    }
+  };
 
   // Operations
   const handleCallNext = async (isPriority = false) => {
@@ -69,7 +182,7 @@ const OperatorConsole: React.FC<OperatorConsoleProps> = ({ settings, counterId, 
     try {
       const res = await apiFetch('/api/queue/call-next', {
         method: 'POST',
-        body: JSON.stringify({ counterId, isPriority, type: selectedService })
+        body: JSON.stringify({ counterId: activeCounterId, isPriority, type: activeService })
       });
       if (res && res.data) {
         setCurrentTicket(res.data);
@@ -87,7 +200,7 @@ const OperatorConsole: React.FC<OperatorConsoleProps> = ({ settings, counterId, 
     try {
       await apiFetch('/api/queue/complete', {
         method: 'POST',
-        body: JSON.stringify({ ticketId: currentTicket.id, counterId })
+        body: JSON.stringify({ ticketId: currentTicket.id, counterId: activeCounterId })
       });
       setCurrentTicket(null);
       loadData();
@@ -190,24 +303,86 @@ const OperatorConsole: React.FC<OperatorConsoleProps> = ({ settings, counterId, 
          
          {/* Header */}
          <header className="h-20 bg-white border-b border-slate-200 px-8 flex items-center justify-between shadow-sm">
-            <div className="flex items-center gap-4">
-               <div className="h-10 w-10 bg-slate-100 rounded-xl flex items-center justify-center text-slate-400">
+            <div className="flex items-center gap-6">
+               <div className="h-10 w-10 bg-slate-100 rounded-xl flex items-center justify-center text-slate-400 shrink-0">
                   <Monitor size={20} />
                </div>
-                <div>
-                   <div className="flex items-center gap-2 mb-0.5">
-                      <h1 className="text-lg font-black text-slate-900 uppercase tracking-tight">{counterName}</h1>
-                      <div className="px-2 py-0.5 bg-blue-600 text-white rounded text-[8px] font-black uppercase tracking-widest">
-                        {selectedService === 'REGISTRATION' ? 'Đăng ký' : 
-                         selectedService === 'EXECUTION' ? 'Chỉ định' : 
-                         selectedService === 'PAYMENT' ? 'Thanh toán' : 'Lĩnh thuốc'}
-                      </div>
-                   </div>
-                   <div className="flex items-center gap-2">
-                      <span className="h-2 w-2 bg-emerald-500 rounded-full animate-pulse"></span>
-                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Máy chủ HIS đã kết nối</p>
-                   </div>
-                </div>
+               
+               {/* DYNAMIC SELECTORS IN HEADER */}
+               <div className="flex items-center gap-4 bg-slate-50 p-1 rounded-2xl border border-slate-100 shadow-inner">
+                  {/* SERVICE SELECTOR */}
+                  <div className="relative flex items-center px-3 py-1 bg-white rounded-xl shadow-sm border border-slate-150">
+                     <Briefcase size={14} className="text-blue-500 mr-2" />
+                     <div className="text-left">
+                        <p className="text-[7px] font-black text-slate-400 uppercase tracking-widest leading-none">Nghiệp vụ</p>
+                        <select 
+                           value={activeService}
+                           onChange={(e) => handleServiceChange(e.target.value as KioskType)}
+                           className="bg-transparent text-[11px] font-extrabold text-slate-700 focus:outline-none cursor-pointer uppercase tracking-wider pr-6 appearance-none"
+                        >
+                           <option value="RECEPTION">Tiếp đón</option>
+                           <option value="SAMPLING">Lấy mẫu XN</option>
+                           <option value="REGISTRATION">Lấy số khám</option>
+                           <option value="PAYMENT">Thanh toán</option>
+                           <option value="DRUG">Lĩnh thuốc</option>
+                           <option value="EXECUTION">Phòng khám / CĐHA</option>
+                        </select>
+                     </div>
+                     <ChevronDown size={10} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-450 pointer-events-none" />
+                  </div>
+
+                  {/* DEPT SELECTOR */}
+                  <div className="relative flex items-center px-3 py-1 bg-white rounded-xl shadow-sm border border-slate-150">
+                     <Layers size={14} className="text-indigo-500 mr-2" />
+                     <div className="text-left">
+                        <p className="text-[7px] font-black text-slate-400 uppercase tracking-widest leading-none">Khoa</p>
+                        <select 
+                           value={selectedDept}
+                           onChange={(e) => handleDeptChange(e.target.value)}
+                           className="bg-transparent text-[11px] font-extrabold text-slate-700 focus:outline-none cursor-pointer uppercase tracking-wider pr-6 appearance-none min-w-[120px]"
+                        >
+                           {departments.map(dept => (
+                              <option key={dept.id} value={dept.id}>{dept.name}</option>
+                           ))}
+                        </select>
+                     </div>
+                     <ChevronDown size={10} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-450 pointer-events-none" />
+                  </div>
+
+                  {/* ROOM OR COUNTER SELECTOR */}
+                  <div className="relative flex items-center px-3 py-1 bg-white rounded-xl shadow-sm border border-slate-150">
+                     <MapPin size={14} className="text-emerald-500 mr-2" />
+                     <div className="text-left">
+                        <p className="text-[7px] font-black text-slate-400 uppercase tracking-widest leading-none">
+                           {activeService === 'EXECUTION' ? 'Phòng khám' : 'Quầy gọi'}
+                        </p>
+                        {activeService === 'EXECUTION' ? (
+                           <select 
+                              value={activeCounterId}
+                              onChange={(e) => handleRoomChange(e.target.value)}
+                              className="bg-transparent text-[11px] font-extrabold text-emerald-600 focus:outline-none cursor-pointer uppercase tracking-wider pr-6 appearance-none min-w-[140px]"
+                           >
+                              <option value="" disabled>Chọn Phòng</option>
+                              {rooms.map(room => (
+                                 <option key={room.id} value={room.id}>{room.name}</option>
+                              ))}
+                           </select>
+                        ) : (
+                           <select 
+                              value={activeCounterId}
+                              onChange={(e) => handleCounterChange(e.target.value)}
+                              className="bg-transparent text-[11px] font-extrabold text-blue-600 focus:outline-none cursor-pointer uppercase tracking-wider pr-6 appearance-none min-w-[140px]"
+                           >
+                              <option value="" disabled>Chọn Quầy</option>
+                              {counters.map(counter => (
+                                 <option key={counter.counter_id} value={counter.counter_id}>{counter.counter_name}</option>
+                              ))}
+                           </select>
+                        )}
+                     </div>
+                     <ChevronDown size={10} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-450 pointer-events-none" />
+                  </div>
+               </div>
             </div>
 
             <div className="flex items-center gap-6">
@@ -217,10 +392,10 @@ const OperatorConsole: React.FC<OperatorConsoleProps> = ({ settings, counterId, 
                </div>
                <div className="h-8 w-[1px] bg-slate-200"></div>
                <div className="text-right">
-                  <p className="text-[10px] font-bold text-slate-400 uppercase">Nhân viên trực</p>
-                  <p className="text-xs font-black text-slate-700">BS. NGUYỄN VĂN A</p>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase">Trạng thái gọi</p>
+                  <p className="text-xs font-black text-emerald-600 uppercase tracking-wide">{activeCounterName}</p>
                </div>
-               <div className="h-10 w-10 bg-gradient-to-tr from-slate-700 to-slate-900 rounded-xl flex items-center justify-center text-white font-black text-xs">NA</div>
+               <div className="h-10 w-10 bg-gradient-to-tr from-blue-600 to-indigo-600 rounded-xl flex items-center justify-center text-white font-black text-xs shadow-md">AD</div>
             </div>
          </header>
 

@@ -71,22 +71,36 @@ router.get('/waiting-list/:counterId', async (req, res) => {
     try {
         const { counterId } = req.params;
         const { type } = req.query;
+        let deptCode = null;
+
+        if (type === 'EXECUTION') {
+            const roomRes = await pool.query('SELECT hrl_deptid::text as dept_code FROM hms_roomlist WHERE hrl_id::text = $1::text', [counterId]);
+            if (roomRes.rows.length > 0) {
+                deptCode = roomRes.rows[0].dept_code;
+            }
+        }
+
         let query = `
             SELECT id, ticket_number, patient_name, is_priority, created_at, kiosk_type
             FROM kiosk_quick_tickets
             WHERE status = 'WAITING' 
             AND created_at >= CURRENT_DATE
-            AND (room_id = $1 OR room_id IS NULL OR room_id = 0)
         `;
         const params = [counterId];
-        
-        if (type) {
-            query += ` AND kiosk_type = $2`;
-            params.push(type);
+
+        if (type === 'EXECUTION' && deptCode) {
+            query += ` AND kiosk_type = 'EXECUTION' AND (dept_code = $2 OR dept_code IS NULL) AND (room_id = $1 OR room_id IS NULL OR room_id = 0)`;
+            params.push(deptCode);
+        } else {
+            query += ` AND (room_id = $1 OR room_id IS NULL OR room_id = 0)`;
+            if (type) {
+                query += ` AND kiosk_type = $2`;
+                params.push(type);
+            }
         }
-        
+
         query += ` ORDER BY is_priority DESC, id ASC`;
-        
+
         const result = await pool.query(query, params);
         res.json(result.rows);
     } catch (err) {
@@ -111,19 +125,54 @@ router.get('/stats/:counterId', async (req, res) => {
     try {
         const { counterId } = req.params;
         const { type } = req.query;
+        let deptCode = null;
+        let areaId = null;
+
+        if (type === 'EXECUTION') {
+            const roomRes = await pool.query('SELECT hrl_deptid::text as dept_code FROM hms_roomlist WHERE hrl_id::text = $1::text', [counterId]);
+            if (roomRes.rows.length > 0) {
+                deptCode = roomRes.rows[0].dept_code;
+            }
+        } else {
+            const counterRes = await pool.query('SELECT area_id FROM kiosk_counters WHERE counter_id = $1', [counterId]);
+            if (counterRes.rows.length > 0) {
+                areaId = counterRes.rows[0].area_id;
+            }
+        }
+
         let query = `
             SELECT 
-                COUNT(*) FILTER (WHERE is_priority = FALSE AND status = 'WAITING') as normal_waiting,
-                COUNT(*) FILTER (WHERE is_priority = TRUE AND status = 'WAITING') as priority_waiting,
-                COUNT(*) FILTER (WHERE status = 'SERVED') as total_served_today
+                COUNT(*) FILTER (WHERE is_priority = FALSE AND status = 'WAITING' AND ${
+                    type === 'EXECUTION' && deptCode 
+                    ? `(dept_code = $2 OR dept_code IS NULL) AND (room_id = $1 OR room_id IS NULL OR room_id = 0)`
+                    : areaId 
+                    ? `area_id = $3 AND (room_id = $1 OR room_id IS NULL OR room_id = 0)`
+                    : `(room_id = $1 OR room_id IS NULL OR room_id = 0)`
+                }) as normal_waiting,
+                COUNT(*) FILTER (WHERE is_priority = TRUE AND status = 'WAITING' AND ${
+                    type === 'EXECUTION' && deptCode
+                    ? `(dept_code = $2 OR dept_code IS NULL) AND (room_id = $1 OR room_id IS NULL OR room_id = 0)`
+                    : areaId
+                    ? `area_id = $3 AND (room_id = $1 OR room_id IS NULL OR room_id = 0)`
+                    : `(room_id = $1 OR room_id IS NULL OR room_id = 0)`
+                }) as priority_waiting,
+                COUNT(*) FILTER (WHERE status = 'SERVED' AND room_id = $1) as total_served_today
             FROM kiosk_quick_tickets
-            WHERE room_id = $1 AND created_at::date = CURRENT_DATE
+            WHERE created_at::date = CURRENT_DATE
         `;
+        
         const params = [counterId];
+        if (deptCode) params.push(deptCode);
+        else params.push(null); // placeholder for $2
+        
+        if (areaId) params.push(areaId);
+        else params.push(null); // placeholder for $3
+
         if (type) {
-            query += ` AND kiosk_type = $2`;
+            query += ` AND kiosk_type = $4`;
             params.push(type);
         }
+
         const stats = await pool.query(query, params);
         res.json({ success: true, data: stats.rows[0] });
     } catch (e) { res.status(500).json({ error: e.message }); }
@@ -311,22 +360,62 @@ router.get('/counter/:id', async (req, res) => {
             ORDER BY called_at DESC LIMIT 1
         `, [id]);
         
-        const requestedAreaId = req.query.areaId;
-        const counterResArea = await pool.query('SELECT area_id FROM kiosk_counters WHERE counter_id = $1', [id]);
-        const areaId = requestedAreaId || counterResArea.rows[0]?.area_id;
+        let counterObj = null;
+        let areaId = null;
+        
+        const counterRes = await pool.query('SELECT counter_id, counter_name, area_id FROM kiosk_counters WHERE counter_id = $1', [id]);
+        if (counterRes.rows.length > 0) {
+            counterObj = counterRes.rows[0];
+            areaId = counterObj.area_id;
+        } else {
+            const roomRes = await pool.query('SELECT hrl_id as counter_id, hrl_name as counter_name, hrl_deptid::text as dept_code FROM hms_roomlist WHERE hrl_id::text = $1::text', [id]);
+            if (roomRes.rows.length > 0) {
+                counterObj = {
+                    counter_id: roomRes.rows[0].counter_id,
+                    counter_name: roomRes.rows[0].counter_name,
+                    area_id: null,
+                    is_room: true,
+                    dept_code: roomRes.rows[0].dept_code
+                };
+            } else {
+                counterObj = {
+                    counter_id: id,
+                    counter_name: 'Phòng khám ' + id,
+                    area_id: null
+                };
+            }
+        }
 
-        const waitingRes = await pool.query(`
-            SELECT id, ticket_number, patient_name, is_priority, created_at, room_id, area_id
-            FROM kiosk_quick_tickets
-            WHERE status = 'WAITING' 
-            AND created_at::date = CURRENT_DATE
-            AND (
-                (area_id = $2 AND $2 > 0) OR
-                (room_id = $1 AND ($2 IS NULL OR $2 = 0)) OR
-                ( (area_id IS NULL OR area_id = 0) AND (room_id IS NULL OR room_id = 0) )
-            )
-            ORDER BY is_priority DESC, id ASC
-        `, [id, areaId ? parseInt(areaId) : null]);
+        const requestedAreaId = req.query.areaId;
+        if (requestedAreaId) {
+            areaId = requestedAreaId;
+        }
+
+        let waitingRes;
+        if (counterObj.is_room && counterObj.dept_code) {
+            waitingRes = await pool.query(`
+                SELECT id, ticket_number, patient_name, is_priority, created_at, room_id, area_id
+                FROM kiosk_quick_tickets
+                WHERE status = 'WAITING' 
+                AND created_at::date = CURRENT_DATE
+                AND kiosk_type = 'EXECUTION'
+                AND (dept_code = $2 OR room_id = $1)
+                ORDER BY is_priority DESC, id ASC
+            `, [id, counterObj.dept_code]);
+        } else {
+            waitingRes = await pool.query(`
+                SELECT id, ticket_number, patient_name, is_priority, created_at, room_id, area_id
+                FROM kiosk_quick_tickets
+                WHERE status = 'WAITING' 
+                AND created_at::date = CURRENT_DATE
+                AND (
+                    (area_id = $2 AND $2 > 0) OR
+                    (room_id = $1 AND ($2 IS NULL OR $2 = 0)) OR
+                    ( (area_id IS NULL OR area_id = 0) AND (room_id IS NULL OR room_id = 0) )
+                )
+                ORDER BY is_priority DESC, id ASC
+            `, [id, areaId ? parseInt(areaId) : null]);
+        }
 
         const servedCountRes = await pool.query(`
             SELECT COUNT(*) as served_count
@@ -344,6 +433,7 @@ router.get('/counter/:id', async (req, res) => {
         `, [id]);
 
         res.json({
+            counter: counterObj,
             currentTicketId: currentRes.rows[0]?.id || null,
             currentTicket: currentRes.rows[0]?.ticket_number || null,
             currentName: currentRes.rows[0]?.patient_name || null,

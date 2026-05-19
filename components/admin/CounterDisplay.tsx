@@ -41,6 +41,16 @@ const CounterDisplay: React.FC<CounterDisplayProps> = ({ onBack, settings }) => 
   const [allAreas, setAllAreas] = useState<any[]>([]);
   const selectedCounterId = localStorage.getItem('vimes_counter_id');
 
+  // Interactive configurations
+  const [selectedService, setSelectedService] = useState<string>(() => {
+     return localStorage.getItem('vimes_selected_service') || 'REGISTRATION';
+  });
+  const [allDepts, setAllDepts] = useState<any[]>([]);
+  const [selectedDeptId, setSelectedDeptId] = useState<string>(() => {
+     return localStorage.getItem('vimes_selected_dept_id') || 'KKB';
+  });
+  const [allRooms, setAllRooms] = useState<any[]>([]);
+
   // Queue for voice announcements using Refs to avoid race conditions
   const voiceQueueRef = useRef<any[]>([]);
   const isSpeakingRef = useRef(false);
@@ -96,6 +106,20 @@ const CounterDisplay: React.FC<CounterDisplayProps> = ({ onBack, settings }) => 
       console.error('Fetch areas error:', e);
     }
   };
+
+  useEffect(() => {
+    apiFetch('/api/departments').then(data => {
+      if (Array.isArray(data)) setAllDepts(data);
+    }).catch(e => console.error('Error fetching depts:', e));
+  }, []);
+
+  useEffect(() => {
+    if (selectedDeptId) {
+      apiFetch(`/api/departments/${selectedDeptId}/rooms`).then(data => {
+        if (Array.isArray(data)) setAllRooms(data);
+      }).catch(e => console.error('Error fetching rooms:', e));
+    }
+  }, [selectedDeptId]);
 
   useEffect(() => {
     fetchAllCounters();
@@ -420,63 +444,141 @@ const CounterDisplay: React.FC<CounterDisplayProps> = ({ onBack, settings }) => 
       {showSettings && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-12">
           <div className="bg-white rounded-[2rem] w-full max-w-4xl p-12 shadow-2xl">
-            <div className="flex items-center justify-between mb-12">
-               <h2 className="text-4xl font-black text-slate-800 uppercase">Cấu hình Quầy hiển thị</h2>
+            <div className="flex items-center justify-between mb-10">
+               <h2 className="text-4xl font-black text-slate-800 uppercase">Cấu hình Màn hình hiển thị</h2>
                <button onClick={() => setShowSettings(false)} className="p-2 hover:bg-slate-100 rounded-full"><X size={40}/></button>
             </div>
 
-            {/* NEW: Area Selection Dropdown */}
-            <div className="mb-8">
-               <label className="block text-sm font-black uppercase tracking-widest text-slate-400 mb-2 ml-1">Chọn Khu Vực Hiển Thị</label>
-               <div className="relative">
-                 <select
-                   value={selectedAreaState?.area_id || selectedAreaState?.id || ''}
-                   onChange={(e) => {
-                     const areaId = e.target.value;
-                     const area = allAreas.find(a => String(a.area_id || a.id) === areaId);
-                     if (area) {
-                       localStorage.setItem('vimes_selected_area', JSON.stringify(area));
-                       setSelectedAreaState(area);
-                     } else {
-                       localStorage.removeItem('vimes_selected_area');
-                       setSelectedAreaState(null);
-                     }
-                   }}
-                   className="w-full px-6 py-5 bg-slate-50 border border-slate-200 rounded-2xl focus:outline-none focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 font-bold appearance-none uppercase tracking-wider text-slate-700 text-lg cursor-pointer"
-                 >
-                   <option value="">--- Tất cả khu vực ---</option>
-                   {allAreas.map(area => (
-                     <option key={area.area_id || area.id} value={area.area_id || area.id}>
-                       {area.area_name || area.name}
-                     </option>
-                   ))}
-                 </select>
-                 <ChevronDown size={24} className="absolute right-6 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            {/* Service & Dept configuration */}
+            <div className="grid grid-cols-2 gap-6 mb-6">
+               <div>
+                  <label className="block text-sm font-black uppercase tracking-widest text-slate-400 mb-2 ml-1">Nghiệp vụ hiển thị</label>
+                  <div className="relative">
+                    <select
+                      value={selectedService}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSelectedService(val);
+                        localStorage.setItem('vimes_selected_service', val);
+                      }}
+                      className="w-full px-6 py-4 bg-slate-50 border border-slate-200 rounded-2xl focus:outline-none focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 font-bold appearance-none uppercase tracking-wider text-slate-700 text-lg cursor-pointer animate-fade-in"
+                    >
+                      <option value="RECEPTION">Tiếp đón</option>
+                      <option value="SAMPLING">Lấy mẫu XN</option>
+                      <option value="REGISTRATION">Lấy số khám</option>
+                      <option value="PAYMENT">Thanh toán</option>
+                      <option value="DRUG">Lĩnh thuốc</option>
+                      <option value="EXECUTION">Phòng khám / CĐHA</option>
+                    </select>
+                    <ChevronDown size={24} className="absolute right-6 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                  </div>
+               </div>
+
+               <div>
+                  <label className="block text-sm font-black uppercase tracking-widest text-slate-400 mb-2 ml-1">Khoa điều trị</label>
+                  <div className="relative">
+                    <select
+                      value={selectedDeptId}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSelectedDeptId(val);
+                        localStorage.setItem('vimes_selected_dept_id', val);
+                      }}
+                      className="w-full px-6 py-4 bg-slate-50 border border-slate-200 rounded-2xl focus:outline-none focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 font-bold appearance-none uppercase tracking-wider text-slate-700 text-lg cursor-pointer"
+                    >
+                      {allDepts.map(dept => (
+                        <option key={dept.id} value={dept.id}>{dept.name}</option>
+                      ))}
+                    </select>
+                    <ChevronDown size={24} className="absolute right-6 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                  </div>
                </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-6 max-h-[400px] overflow-y-auto pr-2 custom-scrollbar">
-              {allCounters
-                .filter(c => !selectedAreaState || String(c.area_id) === String(selectedAreaState.area_id || selectedAreaState.id))
-                .map((c) => (
-                <button
-                  key={c.counter_id}
-                  onClick={() => handleSelectCounter(c)}
-                  className={`p-8 rounded-3xl border-4 transition-all text-left ${
-                    selectedCounterId === String(c.counter_id) 
-                    ? 'border-[#2e408a] bg-[#2e408a]/5' 
-                    : 'border-slate-100 hover:border-slate-300'
-                  }`}
-                >
-                  <p className="text-slate-400 font-bold uppercase text-sm mb-2">{c.area_name}</p>
-                  <p className="text-3xl font-black text-slate-800 uppercase">{c.counter_name}</p>
-                </button>
-              ))}
-              {allCounters.filter(c => !selectedAreaState || String(c.area_id) === String(selectedAreaState.area_id || selectedAreaState.id)).length === 0 && (
-                <div className="col-span-2 py-12 text-center">
-                  <p className="text-slate-400 font-bold uppercase tracking-widest">
-                    Không tìm thấy quầy nào thuộc {selectedAreaState?.area_name || selectedAreaState?.name || 'khu vực này'}
-                  </p>
+            {selectedService !== 'EXECUTION' && (
+              <div className="mb-6">
+                 <label className="block text-sm font-black uppercase tracking-widest text-slate-400 mb-2 ml-1">Chọn Khu Vực Hiển Thị</label>
+                 <div className="relative">
+                   <select
+                     value={selectedAreaState?.area_id || selectedAreaState?.id || ''}
+                     onChange={(e) => {
+                       const areaId = e.target.value;
+                       const area = allAreas.find(a => String(a.area_id || a.id) === areaId);
+                       if (area) {
+                         localStorage.setItem('vimes_selected_area', JSON.stringify(area));
+                         setSelectedAreaState(area);
+                       } else {
+                         localStorage.removeItem('vimes_selected_area');
+                         setSelectedAreaState(null);
+                       }
+                     }}
+                     className="w-full px-6 py-4 bg-slate-50 border border-slate-200 rounded-2xl focus:outline-none focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 font-bold appearance-none uppercase tracking-wider text-slate-700 text-lg cursor-pointer"
+                   >
+                     <option value="">--- Tất cả khu vực ---</option>
+                     {allAreas.map(area => (
+                       <option key={area.area_id || area.id} value={area.area_id || area.id}>
+                         {area.area_name || area.name}
+                       </option>
+                     ))}
+                   </select>
+                   <ChevronDown size={24} className="absolute right-6 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                 </div>
+              </div>
+            )}
+
+            {/* List Selection Grid */}
+            <div className="max-h-[300px] overflow-y-auto pr-2 custom-scrollbar border border-slate-100 rounded-2xl p-4 bg-slate-50">
+              {selectedService === 'EXECUTION' ? (
+                <div className="grid grid-cols-2 gap-4">
+                  {allRooms.map((room) => (
+                    <button
+                      key={room.id}
+                      onClick={() => {
+                        localStorage.setItem('vimes_counter_id', String(room.id));
+                        setShowSettings(false);
+                        window.location.reload();
+                      }}
+                      className={`p-6 rounded-2xl border-4 transition-all text-left bg-white ${
+                        selectedCounterId === String(room.id) 
+                        ? 'border-[#2e408a] bg-[#2e408a]/5 shadow-md scale-[1.01]' 
+                        : 'border-transparent hover:border-slate-350 shadow-sm'
+                      }`}
+                    >
+                      <p className="text-slate-400 font-bold uppercase text-[10px] mb-1">Khoa: {selectedDeptId}</p>
+                      <p className="text-xl font-black text-slate-800 uppercase leading-tight">{room.name}</p>
+                    </button>
+                  ))}
+                  {allRooms.length === 0 && (
+                    <div className="col-span-2 py-8 text-center text-slate-400 uppercase font-black text-sm tracking-widest">
+                       Không có phòng khám nào thuộc khoa này
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-4">
+                  {allCounters
+                    .filter(c => !selectedAreaState || String(c.area_id) === String(selectedAreaState.area_id || selectedAreaState.id))
+                    .map((c) => (
+                    <button
+                      key={c.counter_id}
+                      onClick={() => handleSelectCounter(c)}
+                      className={`p-6 rounded-2xl border-4 transition-all text-left bg-white ${
+                        selectedCounterId === String(c.counter_id) 
+                        ? 'border-[#2e408a] bg-[#2e408a]/5 shadow-md scale-[1.01]' 
+                        : 'border-transparent hover:border-slate-350 shadow-sm'
+                      }`}
+                    >
+                      <p className="text-slate-400 font-bold uppercase text-[10px] mb-1">{c.area_name || 'Khu vực'}</p>
+                      <p className="text-xl font-black text-slate-800 uppercase leading-tight">{c.counter_name}</p>
+                    </button>
+                  ))}
+                  {allCounters.filter(c => !selectedAreaState || String(c.area_id) === String(selectedAreaState.area_id || selectedAreaState.id)).length === 0 && (
+                    <div className="col-span-2 py-8 text-center">
+                      <p className="text-slate-400 font-bold uppercase tracking-widest text-sm">
+                        Không tìm thấy quầy nào thuộc {selectedAreaState?.area_name || selectedAreaState?.name || 'khu vực này'}
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

@@ -100,27 +100,27 @@ const SurgeryWaitingRoom: React.FC<SurgeryWaitingRoomProps> = ({ onBack, setting
   };
 
   return (
-    <div className="fixed inset-0 z-[100] bg-slate-50 text-slate-800 flex flex-col overflow-hidden font-sans">
+    <div className="fixed inset-0 z-[100] bg-white text-slate-800 flex flex-col overflow-hidden font-sans">
       {/* Header */}
-      <div className="px-8 py-6 bg-white border-b border-slate-200 flex justify-between items-center shadow-md">
+      <div className="px-8 py-6 bg-[#2e408a] border-b-4 border-[#f0a500] flex justify-between items-center shadow-2xl text-white">
         <div className="flex items-center gap-6">
           <button
             onClick={onBack}
-            className="p-3 bg-slate-50 hover:bg-slate-100 rounded-xl transition border border-slate-200 flex items-center justify-center group"
+            className="p-3 bg-white/10 hover:bg-white/20 rounded-xl transition border border-white/20 flex items-center justify-center group"
             title="Quay lại Portal"
           >
-            <ChevronLeft className="w-6 h-6 text-slate-600 group-hover:text-slate-800 group-hover:-translate-x-0.5 transition-transform" />
+            <ChevronLeft className="w-6 h-6 text-white group-hover:-translate-x-0.5 transition-transform" />
           </button>
           
-          <div className="p-3 bg-[#2e408a] rounded-xl shadow-lg shadow-blue-500/10">
-            <Activity className="w-8 h-8 text-white animate-pulse" />
+          <div className="p-3 bg-yellow-450 rounded-xl shadow-lg bg-yellow-400">
+            <Activity className="w-8 h-8 text-[#2e408a] animate-pulse" />
           </div>
           <div>
-            <h1 className="text-3xl font-black uppercase tracking-wider text-[#2e408a]">
+            <h1 className="text-3xl font-black uppercase tracking-wider text-yellow-300">
               {settings.hospitalName || 'BỆNH VIỆN ĐA KHOA VIMES'}
             </h1>
-            <p className="text-lg text-slate-500 mt-0.5 font-bold tracking-wide flex items-center gap-2">
-              <span className="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping"></span>
+            <p className="text-lg text-blue-100 mt-0.5 font-bold tracking-wide flex items-center gap-2">
+              <span className="inline-block w-2.5 h-2.5 rounded-full bg-green-400 animate-ping"></span>
               KHU VỰC PHÒNG MỔ &bull; BẢNG TRẠNG THÁI NGƯỜI BỆNH
             </p>
           </div>
@@ -130,17 +130,17 @@ const SurgeryWaitingRoom: React.FC<SurgeryWaitingRoomProps> = ({ onBack, setting
           <button
             onClick={fetchPatients}
             disabled={loading}
-            className="p-3 bg-slate-50 hover:bg-slate-100 rounded-xl transition border border-slate-200 disabled:opacity-50"
+            className="p-3 bg-white/10 hover:bg-white/20 rounded-xl transition border border-white/20 disabled:opacity-50"
             title="Làm mới dữ liệu"
           >
-            <RefreshCw className={`w-5 h-5 text-slate-500 ${loading ? 'animate-spin text-[#2e408a]' : ''}`} />
+            <RefreshCw className={`w-5 h-5 text-white ${loading ? 'animate-spin text-yellow-300' : ''}`} />
           </button>
 
-          <div className="text-right border-l border-slate-200 pl-6">
-            <div className="text-4xl font-mono font-bold text-[#2e408a] tracking-wide">
+          <div className="text-right border-l border-white/20 pl-6">
+            <div className="text-4xl font-mono font-black text-yellow-300 tracking-wide">
               {currentTime.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
             </div>
-            <div className="text-sm font-semibold text-slate-500 uppercase tracking-widest mt-1">
+            <div className="text-sm font-bold text-blue-200 uppercase tracking-widest mt-1">
               {currentTime.toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' })}
             </div>
           </div>
@@ -148,7 +148,7 @@ const SurgeryWaitingRoom: React.FC<SurgeryWaitingRoomProps> = ({ onBack, setting
       </div>
 
       {/* Main Grid Content */}
-      <div className="flex-1 p-8 overflow-hidden flex flex-col">
+      <div className="flex-1 p-8 overflow-hidden flex flex-col bg-slate-50/50">
         {error ? (
           <div className="flex-1 flex flex-col items-center justify-center bg-white rounded-3xl border border-slate-200 p-8 shadow-xl">
             <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl mb-4">
@@ -164,9 +164,9 @@ const SurgeryWaitingRoom: React.FC<SurgeryWaitingRoomProps> = ({ onBack, setting
             </button>
           </div>
         ) : (
-          <div className="flex-1 flex flex-col bg-white rounded-3xl border border-slate-200 p-6 overflow-hidden shadow-xl">
+          <div className="flex-1 flex flex-col bg-white rounded-[2rem] border border-slate-200 p-8 overflow-hidden shadow-2xl">
             {/* Table Header */}
-            <div className="grid grid-cols-12 gap-4 text-lg font-black text-[#2e408a] uppercase border-b border-slate-100 pb-4 mb-4 px-6 tracking-wider">
+            <div className="grid grid-cols-12 gap-4 text-xl font-black text-[#2e408a] uppercase border-b-2 border-slate-100 pb-4 mb-4 px-6 tracking-wider">
               <div className="col-span-4">Họ và tên người bệnh</div>
               <div className="col-span-3 text-center">Phòng thực hiện</div>
               <div className="col-span-2 text-center">Giờ vào phòng</div>
@@ -174,7 +174,7 @@ const SurgeryWaitingRoom: React.FC<SurgeryWaitingRoomProps> = ({ onBack, setting
             </div>
 
             {/* List Rows */}
-            <div className="flex-1 overflow-y-auto pr-2 space-y-3.5 custom-scrollbar">
+            <div className="flex-1 overflow-y-auto pr-2 space-y-4 custom-scrollbar">
               {patients.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center py-20">
                   <Activity className="w-16 h-16 text-slate-600 animate-pulse mb-4" />
@@ -186,21 +186,21 @@ const SurgeryWaitingRoom: React.FC<SurgeryWaitingRoomProps> = ({ onBack, setting
                   return (
                     <div
                       key={p.id || index}
-                      className="grid grid-cols-12 gap-4 items-center bg-slate-50/50 hover:bg-[#2e408a]/5 p-5 rounded-2xl border border-slate-100/80 shadow-sm transition-all duration-300 hover:border-[#2e408a]/20 hover:translate-x-1"
+                      className="grid grid-cols-12 gap-4 items-center bg-slate-50/50 hover:bg-[#2e408a]/5 p-6 rounded-2xl border border-slate-150/70 shadow-sm transition-all duration-300 hover:border-[#2e408a]/20 hover:translate-x-1"
                     >
                       {/* Name */}
-                      <div className="col-span-4 text-2xl font-bold tracking-wide text-slate-800 truncate px-2">
+                      <div className="col-span-4 text-2xl font-black tracking-wide text-[#2e408a] truncate px-2">
                         {maskName(p.name)}
                       </div>
 
                       {/* Room */}
-                      <div className="col-span-3 text-xl font-bold font-mono text-[#2e408a] text-center uppercase tracking-wide">
+                      <div className="col-span-3 text-2xl font-black font-mono text-slate-800 text-center uppercase tracking-wide">
                         {p.room}
                       </div>
 
                       {/* Time */}
-                      <div className="col-span-2 text-xl font-bold font-mono text-slate-600 text-center flex items-center justify-center gap-2">
-                        <Clock className="w-5 h-5 text-slate-400" />
+                      <div className="col-span-2 text-2xl font-black font-mono text-slate-600 text-center flex items-center justify-center gap-2">
+                        <Clock className="w-6 h-6 text-slate-400" />
                         {p.time}
                       </div>
 
@@ -221,7 +221,7 @@ const SurgeryWaitingRoom: React.FC<SurgeryWaitingRoomProps> = ({ onBack, setting
       </div>
 
       {/* Footer marquee ticker */}
-      <div className="bg-slate-100 py-4 border-t border-slate-200 flex items-center overflow-hidden">
+      <div className="bg-slate-150 py-4 border-t border-slate-200 flex items-center overflow-hidden bg-slate-100">
         <div className="bg-[#f0a500] text-white font-extrabold px-6 py-1.5 mx-4 rounded-lg uppercase tracking-wider text-sm shadow-md shrink-0">
           LƯU Ý QUAN TRỌNG
         </div>

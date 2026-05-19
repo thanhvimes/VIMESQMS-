@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
-import { LayoutGrid, UserPlus, FileText, ClipboardList, Star, Video, GitBranch, CheckCircle, Activity, Wallet, MapPin, Hash, Server, Map, ListChecks, Loader2 } from 'lucide-react';
+import { LayoutGrid, UserPlus, FileText, ClipboardList, Star, Video, GitBranch, CheckCircle, Activity, Wallet, MapPin, Hash, Server, Map, ListChecks, Loader2, UserCheck, Droplet } from 'lucide-react';
 import { AppSettings, Department, Area, Room } from '../../types';
 import { apiGetDepartments, apiGetAreas, apiGetRooms } from '../../services/apiService';
 
@@ -257,10 +257,12 @@ const KioskTab: React.FC<KioskTabProps> = ({ settings, onUpdate, onPreviewScreen
                     <h5 className="font-bold text-gray-800 text-xl uppercase tracking-tight">Loại hình Kiosk</h5>
                 </div>
                 
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4">
                     {[
+                        { id: 'RECEPTION', name: 'Tiếp đón', sub: 'Quầy Tiếp đón', icon: <UserCheck size={28} />, color: 'text-purple-600' },
                         { id: 'REGISTRATION', name: 'Lấy số Khám', sub: 'Sảnh đón tiếp', icon: <UserPlus size={28} />, color: 'text-blue-600' },
-                        { id: 'EXECUTION', name: 'Lấy số CLS', sub: 'Khu Xét nghiệm', icon: <Activity size={28} />, color: 'text-emerald-600' },
+                        { id: 'EXECUTION', name: 'Lấy số CLS', sub: 'Phòng thực hiện', icon: <Video size={28} />, color: 'text-rose-600' },
+                        { id: 'SAMPLING', name: 'Lấy mẫu XN', sub: 'Khu Xét nghiệm', icon: <Droplet size={28} />, color: 'text-emerald-600' },
                         { id: 'PAYMENT', name: 'Thanh toán', sub: 'Quầy Thu ngân', icon: <Wallet size={28} />, color: 'text-amber-600' },
                         { id: 'DRUG', name: 'Cấp thuốc', sub: 'Nhà thuốc BN', icon: <FileText size={28} />, color: 'text-slate-600' }
                     ].map(type => (

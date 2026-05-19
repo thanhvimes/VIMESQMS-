@@ -15,7 +15,9 @@ import {
   FlaskConical,
   Coins,
   Pill,
-  Clock
+  Clock,
+  UserCheck,
+  Droplet
 } from 'lucide-react';
 import { apiFetch } from '../../services/apiService';
 import { AppSettings } from '../../types';
@@ -26,7 +28,7 @@ interface KioskProps {
 }
 
 type KioskStep = 'TYPE_SELECTION' | 'PATIENT_IDENTIFY' | 'DEPARTMENT_SELECTION' | 'PRINTING' | 'SUCCESS';
-type TicketType = 'REGISTRATION' | 'EXECUTION' | 'PAYMENT' | 'DRUG';
+type TicketType = 'RECEPTION' | 'REGISTRATION' | 'EXECUTION' | 'SAMPLING' | 'PAYMENT' | 'DRUG';
 
 const Kiosk: React.FC<KioskProps> = ({ settings, onBack }) => {
   const [step, setStep] = useState<KioskStep>(() => {
@@ -69,7 +71,7 @@ const Kiosk: React.FC<KioskProps> = ({ settings, onBack }) => {
         setPatientData(res);
         
         // 2. Nếu là dịch vụ CLS/Thanh toán/Thuốc -> Kiểm tra chỉ định
-        if (ticketType !== 'REGISTRATION') {
+        if (ticketType !== 'REGISTRATION' && ticketType !== 'RECEPTION') {
             const ordersRes = await apiFetch(`/api/his/pending-orders/${searchKey}`);
             if (ordersRes && ordersRes.success) {
                 setPatientData({ ...res, ...ordersRes.patient, orders: ordersRes.orders });
@@ -170,24 +172,26 @@ const Kiosk: React.FC<KioskProps> = ({ settings, onBack }) => {
           <div className="h-full flex flex-col items-center justify-center space-y-12 animate-in fade-in zoom-in duration-500">
             <h2 className="text-4xl font-black text-center uppercase tracking-tighter">Chào mừng Quý khách!<br/><span className="text-blue-500">Vui lòng chọn dịch vụ cần thực hiện</span></h2>
             
-            <div className="grid grid-cols-2 gap-8 w-full max-w-5xl">
+            <div className="grid grid-cols-3 gap-6 w-full max-w-6xl">
               {[
+                { id: 'RECEPTION', name: 'TIẾP ĐỐN', icon: <UserCheck size={48} />, color: 'bg-purple-600', desc: 'Đón tiếp, đăng ký thông tin ban đầu' },
                 { id: 'REGISTRATION', name: 'ĐĂNG KÝ KHÁM BỆNH', icon: <Stethoscope size={48} />, color: 'bg-blue-600', desc: 'Dành cho bệnh nhân mới hoặc tái khám' },
-                { id: 'EXECUTION', name: 'THỰC HIỆN CHỈ ĐỊNH', icon: <FlaskConical size={48} />, color: 'bg-emerald-600', desc: 'Xét nghiệm, Siêu âm, X-Quang, CT...' },
+                { id: 'EXECUTION', name: 'THỰC HIỆN CHỈ ĐỊNH', icon: <FlaskConical size={48} />, color: 'bg-rose-600', desc: 'Siêu âm, X-Quang, CT, Nội soi...' },
+                { id: 'SAMPLING', name: 'LẤY MẪU XN', icon: <Droplet size={48} />, color: 'bg-emerald-600', desc: 'Lấy mẫu máu, nước tiểu, xét nghiệm...' },
                 { id: 'PAYMENT', name: 'THANH TOÁN VIỆN PHÍ', icon: <Coins size={48} />, color: 'bg-amber-500', desc: 'Thanh toán hóa đơn, tạm ứng' },
-                { id: 'DRUG', name: 'LĨNH THUỐC', icon: <Pill size={48} />, color: 'bg-purple-600', desc: 'Nhà thuốc bệnh viện, cấp thuốc BHYT' }
+                { id: 'DRUG', name: 'LĨNH THUỐC', icon: <Pill size={48} />, color: 'bg-slate-600', desc: 'Nhà thuốc bệnh viện, cấp thuốc BHYT' }
               ].map((item) => (
                 <button
                   key={item.id}
                   onClick={() => { setTicketType(item.id as TicketType); setStep('PATIENT_IDENTIFY'); }}
-                  className={`${item.color} p-10 rounded-[3rem] shadow-2xl hover:scale-[1.02] active:scale-95 transition-all flex flex-col items-center text-center space-y-6 border-b-[8px] border-black/20`}
+                  className={`${item.color} p-6 rounded-[2.5rem] shadow-2xl hover:scale-[1.02] active:scale-95 transition-all flex flex-col items-center text-center space-y-4 border-b-[8px] border-black/20`}
                 >
-                  <div className="p-6 bg-white/20 rounded-3xl">
+                  <div className="p-4 bg-white/20 rounded-2xl">
                     {item.icon}
                   </div>
                   <div>
-                    <h3 className="text-3xl font-black tracking-tight uppercase mb-2">{item.name}</h3>
-                    <p className="text-white/70 font-medium text-lg">{item.desc}</p>
+                    <h3 className="text-xl font-black tracking-tight uppercase mb-1">{item.name}</h3>
+                    <p className="text-white/70 font-medium text-xs line-clamp-2">{item.desc}</p>
                   </div>
                 </button>
               ))}
@@ -322,7 +326,7 @@ const Kiosk: React.FC<KioskProps> = ({ settings, onBack }) => {
                      </div>
                      <div className="flex justify-between items-center text-slate-400">
                         <span>Dịch vụ:</span>
-                        <span className="text-slate-900">{ticketType === 'REGISTRATION' ? 'Khám bệnh' : 'Cận lâm sàng'}</span>
+                        <span className="text-slate-900">{ticketType === 'RECEPTION' ? 'Tiếp đón' : ticketType === 'REGISTRATION' ? 'Khám bệnh' : ticketType === 'EXECUTION' ? 'Cận lâm sàng' : ticketType === 'SAMPLING' ? 'Lấy mẫu XN' : ticketType === 'PAYMENT' ? 'Thanh toán' : ticketType === 'DRUG' ? 'Lĩnh thuốc' : 'Dịch vụ'}</span>
                      </div>
                      <div className="flex justify-between items-center text-slate-400">
                         <span>Phòng:</span>
