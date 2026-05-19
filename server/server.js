@@ -263,6 +263,38 @@ app.get('/api/specialties/:deptid', async (req, res) => {
     res.json(data);
 });
 
+app.get('/api/departments/:deptId/rooms', async (req, res) => {
+    const { deptId } = req.params;
+    try {
+        const result = await safeQuery(
+            `SELECT hrl_id::text as id, hrl_name as name FROM hms_roomlist WHERE hrl_deptid::text = $1 ORDER BY hrl_name`,
+            [deptId],
+            []
+        );
+
+        if (result && result.length > 0) {
+            return res.json(result);
+        }
+
+        // Fallback Mock Data based on the selected department
+        const deptResult = await safeQuery(
+            `SELECT sd_name FROM sys_dept WHERE sd_id::text = $1`,
+            [deptId],
+            []
+        );
+        const deptName = deptResult && deptResult[0] ? deptResult[0].sd_name : 'Khám bệnh';
+
+        const mockRooms = [
+            { id: `${deptId}01`, name: `Phòng ${deptName} 01` },
+            { id: `${deptId}02`, name: `Phòng ${deptName} 02` },
+            { id: `${deptId}03`, name: `Phòng ${deptName} 03` }
+        ];
+        res.json(mockRooms);
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
 app.get('/api/his/pending-orders/:searchId', async (req, res) => {
     const { searchId } = req.params;
     console.log(`[Queue] Checking pending orders for: ${searchId}`);

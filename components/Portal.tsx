@@ -28,8 +28,13 @@ interface PortalProps {
 const Portal: React.FC<PortalProps> = ({ onNavigate, settings, onLogout }) => {
   const [areas, setAreas] = useState<any[]>([]);
   const [departments, setDepartments] = useState<any[]>([]);
+  const [rooms, setRooms] = useState<any[]>([]);
   const [selectedArea, setSelectedArea] = useState<any>(() => {
     const saved = localStorage.getItem('vimes_selected_area');
+    return saved ? JSON.parse(saved) : null;
+  });
+  const [selectedRoom, setSelectedRoom] = useState<any>(() => {
+    const saved = localStorage.getItem('vimes_selected_room');
     return saved ? JSON.parse(saved) : null;
   });
   const [selectedDept, setSelectedDept] = useState<string>(() => {
@@ -44,6 +49,25 @@ const Portal: React.FC<PortalProps> = ({ onNavigate, settings, onLogout }) => {
     fetchAreas();
     fetchDepartments();
   }, []);
+
+  useEffect(() => {
+    if (selectedDept) {
+      fetchRooms(selectedDept);
+    } else {
+      setRooms([]);
+      setSelectedRoom(null);
+      localStorage.removeItem('vimes_selected_room');
+    }
+  }, [selectedDept]);
+
+  const fetchRooms = async (deptId: string) => {
+    try {
+      const data = await apiFetch(`/api/departments/${deptId}/rooms`);
+      setRooms(data || []);
+    } catch (e) {
+      console.error('Fetch rooms error:', e);
+    }
+  };
 
   const fetchAreas = async () => {
     try {
@@ -78,9 +102,22 @@ const Portal: React.FC<PortalProps> = ({ onNavigate, settings, onLogout }) => {
   const handleSelectDept = (dept: string) => {
     setSelectedDept(dept);
     localStorage.setItem('vimes_selected_dept', dept);
+    setSelectedRoom(null);
+    localStorage.removeItem('vimes_selected_room');
     if (selectedArea && (selectedArea.dept_code || 'Chưa phân khoa') !== dept && dept !== '') {
         setSelectedArea(null);
         localStorage.removeItem('vimes_selected_area');
+    }
+  };
+
+  const handleSelectRoom = (roomId: string) => {
+    const room = rooms.find(r => String(r.id) === roomId);
+    if (room) {
+      localStorage.setItem('vimes_selected_room', JSON.stringify(room));
+      setSelectedRoom(room);
+    } else {
+      setSelectedRoom(null);
+      localStorage.removeItem('vimes_selected_room');
     }
   };
 
@@ -203,21 +240,39 @@ const Portal: React.FC<PortalProps> = ({ onNavigate, settings, onLogout }) => {
                 <ChevronDown size={12} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
               </div>
               <div className="h-4 w-[1px] bg-slate-200"></div>
-              <div className="relative min-w-[180px]">
-                <select 
-                    value={selectedArea?.area_id || selectedArea?.id || ''}
-                    onChange={(e) => handleSelectArea(e.target.value)}
-                    className="bg-transparent pl-4 pr-8 py-2 text-[11px] font-black text-slate-600 appearance-none focus:outline-none cursor-pointer uppercase tracking-wider"
-                >
-                    <option value="" disabled>Chọn Khu vực</option>
-                    {filteredAreas.map((area) => (
-                      <option key={area.area_id || area.id} value={area.area_id || area.id}>
-                        {area.area_name || area.name}
-                      </option>
-                    ))}
-                </select>
-                <ChevronDown size={12} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-              </div>
+              {selectedService === 'EXECUTION' ? (
+                <div className="relative min-w-[180px]">
+                  <select 
+                      value={selectedRoom?.id || ''}
+                      onChange={(e) => handleSelectRoom(e.target.value)}
+                      className="bg-transparent pl-4 pr-8 py-2 text-[11px] font-black text-blue-600 appearance-none focus:outline-none cursor-pointer uppercase tracking-wider font-extrabold"
+                  >
+                      <option value="" disabled>Chọn Phòng khám</option>
+                      {rooms.map((room) => (
+                        <option key={room.id} value={room.id}>
+                          {room.name}
+                        </option>
+                      ))}
+                  </select>
+                  <ChevronDown size={12} className="absolute right-2 top-1/2 -translate-y-1/2 text-blue-400 pointer-events-none" />
+                </div>
+              ) : (
+                <div className="relative min-w-[180px]">
+                  <select 
+                      value={selectedArea?.area_id || selectedArea?.id || ''}
+                      onChange={(e) => handleSelectArea(e.target.value)}
+                      className="bg-transparent pl-4 pr-8 py-2 text-[11px] font-black text-slate-600 appearance-none focus:outline-none cursor-pointer uppercase tracking-wider"
+                  >
+                      <option value="" disabled>Chọn Khu vực</option>
+                      {filteredAreas.map((area) => (
+                        <option key={area.area_id || area.id} value={area.area_id || area.id}>
+                          {area.area_name || area.name}
+                        </option>
+                      ))}
+                  </select>
+                  <ChevronDown size={12} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                </div>
+              )}
            </div>
 
            <div className="flex items-center gap-3">
@@ -260,11 +315,13 @@ const Portal: React.FC<PortalProps> = ({ onNavigate, settings, onLogout }) => {
             
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
               {portalItems.map((item) => {
-                const isLocked = !selectedDept || !selectedArea || !selectedService;
+                const isExecutionMode = selectedService === 'EXECUTION';
+                const isLocked = !selectedService || !selectedDept || (isExecutionMode ? !selectedRoom : !selectedArea);
+                const isBypassed = item.id === 'SETTINGS_ADMIN' || item.id === 'SURGERY';
                 return (
                   <button
                     key={item.id}
-                    disabled={isLocked && item.id !== 'SETTINGS_ADMIN'}
+                    disabled={isLocked && !isBypassed}
                     onClick={() => {
                         if (item.id === 'LCD') {
                             setShowLCDOptions(true);
@@ -272,24 +329,28 @@ const Portal: React.FC<PortalProps> = ({ onNavigate, settings, onLogout }) => {
                             onNavigate(item.view);
                         }
                     }}
-                    className={`group relative bg-white p-6 rounded-[2.5rem] border shadow-sm transition-all duration-300 h-[280px] flex flex-col text-left ${isLocked && item.id !== 'SETTINGS_ADMIN' ? 'opacity-50 grayscale cursor-not-allowed border-slate-200' : `hover:shadow-xl hover:-translate-y-1 ${item.bgClass}`}`}
+                    className={`group relative bg-white p-6 rounded-[2.5rem] border shadow-sm transition-all duration-300 h-[280px] flex flex-col text-left ${isLocked && !isBypassed ? 'opacity-50 grayscale cursor-not-allowed border-slate-200' : `hover:shadow-xl hover:-translate-y-1 ${item.bgClass}`}`}
                   >
-                    {isLocked && item.id !== 'SETTINGS_ADMIN' && (
+                    {isLocked && !isBypassed && (
                         <div className="absolute top-4 right-4 bg-slate-100 text-slate-400 p-1 rounded-full">
                            <Lock size={14} />
                         </div>
                     )}
-                    <div className={`mb-6 p-4 rounded-2xl w-fit transition-transform duration-500 ${isLocked && item.id !== 'SETTINGS_ADMIN' ? 'bg-slate-50' : 'bg-slate-50 group-hover:scale-110'}`}>
+                    <div className={`mb-6 p-4 rounded-2xl w-fit transition-transform duration-500 ${isLocked && !isBypassed ? 'bg-slate-50' : 'bg-slate-50 group-hover:scale-110'}`}>
                       {item.icon}
                     </div>
                     <h4 className="text-xl font-black text-slate-900 mb-1 uppercase tracking-tight">{item.title}</h4>
                     <p className="text-slate-400 font-bold text-[9px] mb-4 uppercase tracking-widest">{item.subtitle}</p>
                     <p className="text-slate-500 text-xs leading-relaxed line-clamp-3">
-                      {isLocked && item.id !== 'SETTINGS_ADMIN' ? 'Vui lòng chọn Loại nghiệp vụ, Khoa và Khu vực ở thanh công cụ phía trên để bắt đầu.' : item.description}
+                      {isLocked && !isBypassed 
+                        ? (isExecutionMode 
+                            ? 'Vui lòng chọn Loại nghiệp vụ, Khoa và Phòng khám ở thanh công cụ phía trên để bắt đầu.'
+                            : 'Vui lòng chọn Loại nghiệp vụ, Khoa và Khu vực ở thanh công cụ phía trên để bắt đầu.')
+                        : item.description}
                     </p>
                     
                     <div className="mt-auto flex items-center gap-2 text-slate-300 font-black text-[9px] tracking-[0.2em] transition-colors uppercase">
-                      {isLocked && item.id !== 'SETTINGS_ADMIN' ? 'CHƯA CẤU HÌNH' : 'Truy cập'} <ChevronRight size={12} className={isLocked ? '' : "group-hover:translate-x-1 transition-transform"} />
+                      {isLocked && !isBypassed ? 'CHƯA CẤU HÌNH' : 'Truy cập'} <ChevronRight size={12} className={isLocked && !isBypassed ? '' : "group-hover:translate-x-1 transition-transform"} />
                     </div>
                   </button>
                 );

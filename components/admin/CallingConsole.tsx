@@ -28,17 +28,27 @@ const CallingConsole: React.FC<CallingConsoleProps> = ({ settings }) => {
     const savedCounter = localStorage.getItem('vimes_console_counter');
     const savedUiMode = localStorage.getItem('vimes_console_uimode') as UIMode;
     const portalAreaJson = localStorage.getItem('vimes_selected_area');
+    const portalRoomJson = localStorage.getItem('vimes_selected_room');
+    const activeService = localStorage.getItem('vimes_selected_service');
+
     let portalArea = null;
+    let portalRoom = null;
     try { portalArea = portalAreaJson ? JSON.parse(portalAreaJson) : null; } catch(e) {}
+    try { portalRoom = portalRoomJson ? JSON.parse(portalRoomJson) : null; } catch(e) {}
 
     if (savedUiMode) setUiMode(savedUiMode);
 
     if (savedCounter) {
       setSelectedCounter(parseInt(savedCounter));
       setIsConfigured(true);
+    } else if (activeService === 'EXECUTION' && portalRoom) {
+      setSelectedCounter(parseInt(portalRoom.id));
+      setIsConfigured(true);
     }
 
-    if (settings.areaId) {
+    if (activeService === 'EXECUTION' && portalRoom) {
+      setAreaName(portalRoom.name);
+    } else if (settings.areaId) {
       setSelectedArea(settings.areaId);
       setAreaName(settings.areaName || 'Mặc định');
     } else if (portalArea) {
@@ -47,9 +57,21 @@ const CallingConsole: React.FC<CallingConsoleProps> = ({ settings }) => {
     }
   }, [settings.areaId, settings.areaName]);
 
-  // Load counters for area
+  // Load counters/rooms
   useEffect(() => {
-    if (selectedArea) {
+    const activeService = localStorage.getItem('vimes_selected_service');
+    const deptId = localStorage.getItem('vimes_selected_dept');
+
+    if (activeService === 'EXECUTION' && deptId) {
+      apiFetch(`/api/departments/${deptId}/rooms`).then(data => {
+         const mappedRooms = (data || []).map((r: any) => ({
+           counter_id: parseInt(r.id),
+           counter_name: r.name,
+           area_id: deptId
+         }));
+         setCounters(mappedRooms);
+      });
+    } else if (selectedArea) {
       apiFetch(`/api/public/counters?areaId=${selectedArea}`).then(data => {
          const filtered = data.filter((c: any) => String(c.area_id) === String(selectedArea));
          setCounters(filtered || []);
@@ -68,6 +90,7 @@ const CallingConsole: React.FC<CallingConsoleProps> = ({ settings }) => {
   const handleLogout = () => {
     setIsConfigured(false);
     localStorage.removeItem('vimes_console_counter');
+    localStorage.removeItem('vimes_selected_room');
   };
 
   // --- CONFIGURATION WIZARD ---
@@ -109,9 +132,9 @@ const CallingConsole: React.FC<CallingConsoleProps> = ({ settings }) => {
 
            {/* Right: Counter Selection */}
            <div className="flex-1 border-t md:border-t-0 md:border-l border-slate-200 pt-8 md:pt-0 md:pl-8 flex flex-col">
-             <h2 className="text-2xl font-black text-slate-900 mb-2 uppercase tracking-tight">2. Chọn Quầy / Phòng</h2>
+             <h2 className="text-2xl font-black text-slate-900 mb-2 uppercase tracking-tight">{localStorage.getItem('vimes_selected_service') === 'EXECUTION' ? '2. Chọn Phòng Lâm Sàng' : '2. Chọn Quầy Làm Việc'}</h2>
              <p className="text-sm text-slate-500 mb-6 font-bold flex items-center gap-2">
-                <MapPin size={16} className="text-emerald-500" /> KHU VỰC: <span className="text-emerald-600 underline uppercase">{areaName}</span>
+                <MapPin size={16} className={localStorage.getItem('vimes_selected_service') === 'EXECUTION' ? "text-rose-500" : "text-emerald-500"} /> {localStorage.getItem('vimes_selected_service') === 'EXECUTION' ? 'PHÒNG KHÁM:' : 'KHU VỰC:'} <span className={localStorage.getItem('vimes_selected_service') === 'EXECUTION' ? "text-rose-600 underline uppercase" : "text-emerald-600 underline uppercase"}>{areaName}</span>
              </p>
 
              {uiMode === 'KANBAN' ? (
@@ -127,18 +150,18 @@ const CallingConsole: React.FC<CallingConsoleProps> = ({ settings }) => {
                       key={counter.counter_id}
                       onClick={() => setSelectedCounter(counter.counter_id)}
                       className={`w-full p-4 rounded-xl border-2 transition-all text-left flex justify-between items-center ${
-                        selectedCounter === counter.counter_id ? 'border-emerald-500 bg-emerald-500 text-white shadow-lg' : 'border-slate-200 hover:border-emerald-300 bg-white'
+                        selectedCounter === counter.counter_id ? (localStorage.getItem('vimes_selected_service') === 'EXECUTION' ? 'border-rose-500 bg-rose-500 text-white shadow-lg' : 'border-emerald-500 bg-emerald-500 text-white shadow-lg') : 'border-slate-200 hover:border-rose-300 bg-white'
                       }`}
                     >
                       <div>
                         <p className="font-bold text-lg">{counter.counter_name}</p>
-                        <p className={`text-xs uppercase font-bold tracking-widest mt-0.5 ${selectedCounter === counter.counter_id ? 'text-emerald-100' : 'text-slate-400'}`}>ID: {counter.counter_id}</p>
+                        <p className={`text-xs uppercase font-bold tracking-widest mt-0.5 ${selectedCounter === counter.counter_id ? (localStorage.getItem('vimes_selected_service') === 'EXECUTION' ? 'text-rose-100' : 'text-emerald-100') : 'text-slate-400'}`}>ID: {counter.counter_id}</p>
                       </div>
                       {selectedCounter === counter.counter_id && <CheckCircle2 size={24} />}
                     </button>
                  )) : (
                    <div className="p-8 text-center text-slate-400 font-bold text-sm italic bg-slate-50 rounded-xl border border-slate-200">
-                      Khu vực này chưa có quầy nào được kích hoạt.
+                      {localStorage.getItem('vimes_selected_service') === 'EXECUTION' ? 'Khoa này chưa cấu hình phòng lâm sàng nào.' : 'Khu vực này chưa có quầy nào được kích hoạt.'}
                    </div>
                  )}
                </div>
