@@ -244,7 +244,7 @@ const Portal: React.FC<PortalProps> = ({ onNavigate, settings, onLogout }) => {
                 <ChevronDown size={12} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
               </div>
               <div className="h-4 w-[1px] bg-slate-200"></div>
-              {selectedService === 'EXECUTION' ? (
+              {(selectedService === 'EXECUTION' || selectedService === 'REGISTRATION') ? (
                 <div className="relative min-w-[180px]">
                   <select 
                       value={selectedRoom?.id || ''}
@@ -319,8 +319,8 @@ const Portal: React.FC<PortalProps> = ({ onNavigate, settings, onLogout }) => {
             
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
               {portalItems.map((item) => {
-                const isExecutionMode = selectedService === 'EXECUTION';
-                const isLocked = !selectedService || !selectedDept || (isExecutionMode ? !selectedRoom : !selectedArea);
+                const isRoomBasedMode = selectedService === 'EXECUTION' || selectedService === 'REGISTRATION';
+                const isLocked = !selectedService || !selectedDept || (isRoomBasedMode ? !selectedRoom : !selectedArea);
                 const isBypassed = item.id === 'SETTINGS_ADMIN' || item.id === 'SURGERY';
                 return (
                   <button
@@ -347,7 +347,7 @@ const Portal: React.FC<PortalProps> = ({ onNavigate, settings, onLogout }) => {
                     <p className="text-slate-400 font-bold text-[9px] mb-4 uppercase tracking-widest">{item.subtitle}</p>
                     <p className="text-slate-500 text-xs leading-relaxed line-clamp-3">
                       {isLocked && !isBypassed 
-                        ? (isExecutionMode 
+                        ? (isRoomBasedMode 
                             ? 'Vui lòng chọn Loại nghiệp vụ, Khoa và Phòng khám ở thanh công cụ phía trên để bắt đầu.'
                             : 'Vui lòng chọn Loại nghiệp vụ, Khoa và Khu vực ở thanh công cụ phía trên để bắt đầu.')
                         : item.description}
