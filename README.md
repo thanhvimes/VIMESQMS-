@@ -2,19 +2,23 @@
 <img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
 </div>
 
-# Run and deploy your AI Studio app
+# VIMESQMS - Hệ thống quản lý hàng đợi (QMS)
 
-This contains everything you need to run your app locally.
+Hệ thống hàng đợi chuyên biệt phục vụ cho toàn bộ các khoa phòng trong bệnh viện. 
 
-View your app in AI Studio: https://ai.studio/apps/drive/1gIDmxbVWBjQfpTACGr8cCcA9PeD3OSpI
+## Tính năng chính
+- **Portal**: Cổng điều hướng dành cho nhân viên y tế.
+- **Admin Dashboard**: Quản lý phân vùng (Zoning), Quầy (Counters) và cấu hình hệ thống.
+- **Display**: Màn hình hiển thị số thứ tự tại quầy và màn hình trung tâm.
+- **Calling Console**: Giao diện gọi số dành cho bác sĩ/điều dưỡng.
 
-## Run Locally
+## Cấu trúc thư mục
+- `/components`: Các thành phần giao diện React/TypeScript.
+- `/server`: Backend Express.js xử lý logic hàng đợi và kết nối HIS.
+- `/services`: Các dịch vụ kết nối API.
 
-**Prerequisites:**  Node.js
-
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## Hướng dẫn cài đặt
+1. Cài đặt thư viện: `npm install`
+2. Chạy server: `npm run server`
+3. Chạy frontend (dev): `npm run dev`
+4. Build sản phẩm: `npm run build`

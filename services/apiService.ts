@@ -8,7 +8,7 @@ const getBaseUrl = () => {
   let url = window.location.origin;
   
   // 2. Kiểm tra cấu hình trong localStorage
-  const saved = localStorage.getItem('medikiosk_settings');
+  const saved = localStorage.getItem('vimesqms_settings');
   if (saved) {
     try {
       const settings = JSON.parse(saved);

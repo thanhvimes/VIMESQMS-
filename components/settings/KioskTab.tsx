@@ -33,6 +33,7 @@ const KioskTab: React.FC<KioskTabProps> = ({ settings, onUpdate, onPreviewScreen
                     apiGetDepartments(),
                     apiGetAreas()
                 ]);
+                console.log("Loaded Categories:", { departments: deptsData, areas: areasData });
                 setDepartments(deptsData);
                 setAreas(areasData);
             } catch (e) {
@@ -343,7 +344,16 @@ const KioskTab: React.FC<KioskTabProps> = ({ settings, onUpdate, onPreviewScreen
                             <select
                                 className="w-full p-3 border border-gray-200 rounded-xl focus:border-cyan-500 focus:ring-4 focus:ring-cyan-50 outline-none appearance-none bg-white font-medium transition-all"
                                 value={settings.departmentCode}
-                                onChange={e => onUpdate({ ...settings, departmentCode: e.target.value })}
+                                onChange={e => {
+                                    const newDeptCode = e.target.value;
+                                    onUpdate({ 
+                                        ...settings, 
+                                        departmentCode: newDeptCode,
+                                        areaCode: '', // Reset area when department changes
+                                        selectedRooms: []
+                                    });
+                                    setEnableRoomFilter(false);
+                                }}
                             >
                                 <option value="">-- Chọn Khoa --</option>
                                 {departments.map(dept => (
@@ -392,11 +402,16 @@ const KioskTab: React.FC<KioskTabProps> = ({ settings, onUpdate, onPreviewScreen
                                         }}
                                     >
                                         <option value="">-- Chọn Khu vực --</option>
-                                        {areas.map(area => (
-                                            <option key={String(area.area_id || area.id)} value={String(area.area_id || area.id)}>
-                                                {area.area_name || area.name}
-                                            </option>
-                                        ))}
+                                        {areas
+                                            .filter(area => {
+                                                const matches = !settings.departmentCode || area.dept_id === settings.departmentCode || !area.dept_id;
+                                                return matches;
+                                            })
+                                            .map(area => (
+                                                <option key={String(area.area_id || area.id)} value={String(area.area_id || area.id)}>
+                                                    {area.area_name || area.name}
+                                                </option>
+                                            ))}
                                     </select>
                                 </div>
 

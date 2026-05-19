@@ -200,6 +200,7 @@ export interface AppSettings {
   printerConfig: PrinterConfig;
   callingTemplate?: string; // NEW: Template for calling message (e.g., "Mời bệnh nhân {name} số {number} đến quầy {counter}")
   adConfig: AdConfig;
+  displayTemplateId?: string;
 
   bankConfig: {
     bankBin: string;
@@ -209,7 +210,7 @@ export interface AppSettings {
   };
 }
 
-export type ViewState = 'HOME' | 'REGISTER' | 'PAYMENT' | 'HISTORY' | 'CATALOG' | 'FEEDBACK' | 'INTRO' | 'ADMIN' | 'DISPLAY' | 'PORTAL' | 'CENTRAL_DISPLAY' | 'WORK_AREA';
+export type ViewState = 'HOME' | 'REGISTER' | 'PAYMENT' | 'HISTORY' | 'CATALOG' | 'FEEDBACK' | 'INTRO' | 'ADMIN' | 'DISPLAY' | 'PORTAL' | 'CENTRAL_DISPLAY' | 'WORK_AREA' | 'KIOSK' | 'OPERATOR' | 'SETTINGS_ADMIN' | 'SURGERY_DISPLAY';
 
 export interface ReceiptData {
   billId: string;

@@ -1,7 +1,0 @@
-<?xml version='1.0' encoding='utf-8'?>
-<resources>
-    <string name="app_name">medikiosk</string>
-    <string name="title_activity_main">medikiosk</string>
-    <string name="package_name">com.medikiosk.app</string>
-    <string name="custom_url_scheme">com.medikiosk.app</string>
-</resources>

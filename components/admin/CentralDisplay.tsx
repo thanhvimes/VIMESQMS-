@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Volume2, 
@@ -29,6 +28,7 @@ interface CentralDisplayProps {
 
 const CentralDisplay: React.FC<CentralDisplayProps> = ({ onBack, settings }) => {
   const [counters, setCounters] = useState<CounterState[]>([]);
+  const [isOfflineMode, setIsOfflineMode] = useState(false);
   const [isMuted, setIsMuted] = useState(() => localStorage.getItem('vimes_central_muted') === 'true');
 
   const [hasInteracted, setHasInteracted] = useState(false);
@@ -67,22 +67,16 @@ const CentralDisplay: React.FC<CentralDisplayProps> = ({ onBack, settings }) => 
     }
   }, [isMuted]);
 
-
-
-  // Persistent Audio Element to bypass Autoplay restrictions
-
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     audioRef.current = new Audio();
-    
+
     const handleAudioEnded = () => {
-      console.log('[Audio] Finished playing, checking queue...');
+      console.log('[CentralAudio] Finished playing, checking queue...');
       isSpeakingRef.current = false;
       setIsSpeakingUI(false);
-      setCallingCounterId(null);
       
-      // Process next if available
       processNextInQueue();
     };
 
@@ -92,12 +86,9 @@ const CentralDisplay: React.FC<CentralDisplayProps> = ({ onBack, settings }) => 
     };
   }, []);
 
-
-
   useEffect(() => {
     fetchInitialData();
-    const clockInterval = setInterval(() => setClock(new Date()), 1000);
-    
+
     // SSE for real-time updates
     const protocol = window.location.protocol === 'https:' ? 'https:' : 'http:';
     const host = window.location.hostname;
@@ -108,38 +99,30 @@ const CentralDisplay: React.FC<CentralDisplayProps> = ({ onBack, settings }) => 
     eventSource.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
+        console.log('[CentralDisplay SSE] Event received:', data);
+        
         if (data.type === 'QUEUE_UPDATED' || data.type === 'NEW_CALL' || data.type === 'CALL_AGAIN') {
-          console.log(`[SSE] Event ${data.type} received for Counter ${data.counterId}`);
-          
-          fetchInitialData();
-
-          if (data.type === 'NEW_CALL' || data.type === 'CALL_AGAIN') {
-            // Cập nhật UI ngay lập tức để tránh số 0
-            setCounters(prev => prev.map(c => {
-               if (String(c.counter_id) === String(data.counterId)) {
-                  return { ...c, current_ticket: data.ticket?.ticket_number || data.ticket || c.current_ticket };
+            // Re-fetch current states for all active counters
+            fetchInitialData();
+            
+            if (data.type === 'NEW_CALL' || data.type === 'CALL_AGAIN') {
+               // Only queue if this counter is one of our selected counters
+               const eventCounterId = Number(data.counterId);
+               if (selectedCounterIds.length === 0 || selectedCounterIds.includes(eventCounterId)) {
+                  handleNewCall(data);
                }
-               return c;
-            }));
-
-            // Kiểm tra phân vùng và xử lý âm thanh
-            const currentAreaStr = localStorage.getItem('vimes_selected_area');
-            const currentArea = currentAreaStr ? JSON.parse(currentAreaStr) : null;
-            const tvAreaId = currentArea ? String(currentArea.area_id || currentArea.id || currentArea.code) : null;
-            const eventAreaId = data.areaId ? String(data.areaId) : null;
-
-            if (!tvAreaId || tvAreaId === eventAreaId || data.type === 'CALL_AGAIN') {
-              handleNewCall(data);
             }
-          }
         }
       } catch (e) {
         console.error('[SSE] Error parsing data:', e);
       }
     };
 
+    // Live clock
+    const clockInterval = setInterval(() => setClock(new Date()), 1000);
+
     return () => { eventSource.close(); clearInterval(clockInterval); };
-  }, []);
+  }, [selectedCounterIds]);
 
   const processNextInQueue = () => {
     if (isSpeakingRef.current || voiceQueueRef.current.length === 0) return;
@@ -149,49 +132,54 @@ const CentralDisplay: React.FC<CentralDisplayProps> = ({ onBack, settings }) => 
 
     isSpeakingRef.current = true;
     setIsSpeakingUI(true);
-    setCallingCounterId(nextCall.counterId);
-
+    setCallingCounterId(Number(nextCall.counterId));
+    
+    const getTicketNumber = (call: any) => {
+        if (!call) return '---';
+        const fromTicket = call.ticket?.ticket_number || call.ticket?.ticketNumber || call.ticket?.ticket_no || call.ticket?.number;
+        if (fromTicket) return String(fromTicket);
+        const topLevel = call.ticketNumber || call.ticket_number || call.ticket_no;
+        if (topLevel) return String(topLevel);
+        if (call.ticket && (typeof call.ticket === 'string' || typeof call.ticket === 'number')) return String(call.ticket);
+        return '---';
+      };
+    
+    const ticketNum = getTicketNumber(nextCall);
+    const pName = nextCall.ticket?.patient_name || nextCall.patientName || 'Bệnh nhân';
+    
     // Phát âm thanh Ding-dong
     playDingDong();
     
-    // Chờ 1.5s rồi đọc tên
     setTimeout(() => {
-      const ticketNum = nextCall.ticket?.ticket_number || nextCall.ticketNumber || '---';
-      const pName = nextCall.ticket?.patient_name || nextCall.patientName || 'Bệnh nhân';
-      const cName = nextCall.counterName || 'Quầy tiếp đón';
-      
-      speakPatient(ticketNum, pName, cName);
+      console.log('[CentralAudio] Triggering speech for:', pName);
+      speakPatient(ticketNum, pName, nextCall.counterName || 'quầy phục vụ');
     }, 1500);
   };
 
   const fetchInitialData = async () => {
-    try {
-      const selectedArea = JSON.parse(localStorage.getItem('vimes_selected_area') || 'null');
-      const savedSelectedIds = JSON.parse(localStorage.getItem('vimes_central_selected_counters') || '[]');
-      
-      let data = await apiFetch('/api/queue/display/all');
-      
-      if (selectedArea) {
-        data = data.filter((c: any) => String(c.area_id) === String(selectedArea.area_id || selectedArea.id));
-      }
-      
-      // If we have specific selections, filter further
-      if (savedSelectedIds.length > 0) {
-        data = data.filter((c: any) => savedSelectedIds.includes(c.counter_id));
-      }
-      
-      setCounters(data);
-    } catch (e) {
-      console.error('Fetch error:', e);
-    }
+     try {
+        const url = selectedArea 
+           ? `/api/queue/central?areaId=${selectedArea.area_id || selectedArea.id}`
+           : '/api/queue/central';
+        const data = await apiFetch(url);
+        
+        // Filter by selectedCounterIds if configured
+        let activeCounters = data.counters || [];
+        if (selectedCounterIds.length > 0) {
+           activeCounters = activeCounters.filter((c: any) => selectedCounterIds.includes(c.counter_id));
+        }
+        
+        setCounters(activeCounters);
+     } catch (e) {
+        console.error('[CentralDisplay] Fetch error:', e);
+     }
   };
 
   const handleNewCall = (data: any) => {
-    console.log('[Audio] handleNewCall added to queue Ref for CounterID:', data.counterId);
+    console.log('[CentralAudio] New Call added to queue Ref:', data);
     voiceQueueRef.current.push(data);
     processNextInQueue();
   };
-
 
   const playDingDong = () => {
     if (isMutedRef.current) return;
@@ -232,15 +220,59 @@ const CentralDisplay: React.FC<CentralDisplayProps> = ({ onBack, settings }) => 
     if (isMutedRef.current) {
       isSpeakingRef.current = false;
       setIsSpeakingUI(false);
+      setCallingCounterId(null);
       processNextInQueue();
       return;
     }
 
+    const doLocalTTS = () => {
+        if (!window.speechSynthesis) {
+            isSpeakingRef.current = false;
+            setIsSpeakingUI(false);
+            setCallingCounterId(null);
+            processNextInQueue();
+            return;
+        }
+        window.speechSynthesis.cancel();
+        
+        let safeTicket = String(ticket || '0');
+        if (/^\d+$/.test(safeTicket)) {
+            safeTicket = String(parseInt(safeTicket, 10)); // 06 -> 6
+        } else {
+            safeTicket = safeTicket.split('').join(' '); // A01 -> A 0 1
+        }
+        const offlineText = `Mời bệnh nhân có số thứ tự, ${safeTicket}, đến, ${counterName}`;
+        
+        const utterance = new SpeechSynthesisUtterance(offlineText);
+        utterance.lang = 'vi-VN';
+        utterance.rate = 0.9;
+        
+        const voices = window.speechSynthesis.getVoices();
+        const viVoice = voices.find(v => v.lang.toLowerCase().includes('vi') || v.name.toLowerCase().includes('vietnam'));
+        if (viVoice) utterance.voice = viVoice;
+        
+        utterance.onend = () => {
+            isSpeakingRef.current = false;
+            setIsSpeakingUI(false);
+            setCallingCounterId(null);
+            processNextInQueue();
+        };
+        utterance.onerror = () => {
+            isSpeakingRef.current = false;
+            setIsSpeakingUI(false);
+            setCallingCounterId(null);
+            processNextInQueue();
+        };
+        window.speechSynthesis.speak(utterance);
+    };
+
+    if (isOfflineMode) {
+        doLocalTTS();
+        return;
+    }
     
     const text = parseCallingTemplate(settings?.callingTemplate, name, ticket, counterName);
-    console.log('[Audio] Attempting to speak:', text);
-
-    // Dùng Trạm trung chuyển (Proxy) từ Server với địa chỉ động
+    
     const port = window.location.port || (window.location.hostname === 'localhost' ? '3001' : '');
     const baseUrl = port ? `${window.location.protocol}//${window.location.hostname}:${port}` : `${window.location.protocol}//${window.location.hostname}`;
     const audioUrl = `${baseUrl}/api/tts?text=${encodeURIComponent(text)}`;
@@ -248,40 +280,13 @@ const CentralDisplay: React.FC<CentralDisplayProps> = ({ onBack, settings }) => 
     if (audioRef.current) {
         audioRef.current.src = audioUrl;
         audioRef.current.play().catch(e => {
-          console.warn('[Audio] Proxy TTS failed, falling back to System TTS:', e);
-          if (!window.speechSynthesis) {
-            isSpeakingRef.current = false;
-            setIsSpeakingUI(false);
-            processNextInQueue();
-            return;
-          }
-          window.speechSynthesis.cancel();
-          const utterance = new SpeechSynthesisUtterance(text);
-          const voices = window.speechSynthesis.getVoices();
-          const viVoice = voices.find(v => v.lang.startsWith('vi') || v.name.toLowerCase().includes('vietnam'));
-          if (viVoice) utterance.voice = viVoice;
-          utterance.lang = 'vi-VN';
-          utterance.rate = 0.9;
-          
-          utterance.onend = () => {
-             console.log('[Audio] System TTS finished');
-             isSpeakingRef.current = false;
-             setIsSpeakingUI(false);
-             processNextInQueue();
-          };
-
-          utterance.onerror = () => {
-             isSpeakingRef.current = false;
-             setIsSpeakingUI(false);
-             processNextInQueue();
-          };
-
-          window.speechSynthesis.speak(utterance);
+          console.warn('[Audio] Proxy TTS failed, switching to Offline Mode.');
+          setIsOfflineMode(true); // Bật cờ Offline
+          setTimeout(() => setIsOfflineMode(false), 60000); // Thử lại Online sau 1 phút
+          doLocalTTS();
         });
     }
   };
-
-
 
   return (
     <div className="h-screen w-screen bg-white flex flex-col overflow-hidden font-sans">
@@ -492,7 +497,6 @@ const CentralDisplay: React.FC<CentralDisplayProps> = ({ onBack, settings }) => 
 const CounterPicker: React.FC<{ areaId?: number | null, selectedIds: number[], onToggle: (id: number) => void }> = ({ areaId, selectedIds, onToggle }) => {
    const [allCounters, setAllCounters] = useState<any[]>([]);
    const [loading, setLoading] = useState(true);
-
 
    useEffect(() => {
       apiFetch('/api/public/counters').then(data => {

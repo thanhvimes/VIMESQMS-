@@ -1,5 +1,5 @@
 {
-  "name": "clinic-queue-backend",
+  "name": "vimesqms-backend",
   "version": "1.2.0",
   "description": "Secure Backend System for Clinic Queue with Auth",
   "main": "server.js",

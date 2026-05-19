@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Volume2, 
@@ -8,7 +7,8 @@ import {
   ChevronRight,
   Settings,
   X,
-  Check
+  Check,
+  ChevronDown
 } from 'lucide-react';
 import { apiFetch } from '../../services/apiService';
 import { AppSettings } from '../../types';
@@ -25,12 +25,20 @@ const CounterDisplay: React.FC<CounterDisplayProps> = ({ onBack, settings }) => 
   const [counterInfo, setCounterInfo] = useState<any>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [allCounters, setAllCounters] = useState<any[]>([]);
+  const [isOfflineMode, setIsOfflineMode] = useState(false);
   const [isMuted, setIsMuted] = useState(() => localStorage.getItem('vimes_counter_muted') === 'true');
 
   const [hasInteracted, setHasInteracted] = useState(false);
   const [clock, setClock] = useState(new Date());
   
-  const selectedArea = JSON.parse(localStorage.getItem('vimes_selected_area') || 'null');
+  const [selectedAreaState, setSelectedAreaState] = useState<any>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('vimes_selected_area') || 'null');
+    } catch (e) {
+      return null;
+    }
+  });
+  const [allAreas, setAllAreas] = useState<any[]>([]);
   const selectedCounterId = localStorage.getItem('vimes_counter_id');
 
   // Queue for voice announcements using Refs to avoid race conditions
@@ -80,8 +88,18 @@ const CounterDisplay: React.FC<CounterDisplayProps> = ({ onBack, settings }) => 
   }, []);
 
 
+  const fetchAreas = async () => {
+    try {
+      const data = await apiFetch('/api/public/areas');
+      setAllAreas(data);
+    } catch (e) {
+      console.error('Fetch areas error:', e);
+    }
+  };
+
   useEffect(() => {
     fetchAllCounters();
+    fetchAreas();
     if (selectedCounterId) {
       fetchCounterInfo(selectedCounterId);
     } else {
@@ -108,12 +126,12 @@ const CounterDisplay: React.FC<CounterDisplayProps> = ({ onBack, settings }) => 
               const myCounterId = String(selectedCounterId);
               
               if (eventCounterId === myCounterId) {
-                 // Cập nhật UI ngay lập tức
-                 const ticketNum = data.ticket?.ticket_number || data.ticket;
-                 if (ticketNum) setTicket(ticketNum);
-                 if (data.patientName) setPatientName(data.patientName);
-                 
-                 handleNewCall(data);
+                  // Cập nhật UI ngay lập tức
+                  const ticketNum = data.ticket?.ticket_number || data.ticket;
+                  if (ticketNum) setTicket(ticketNum);
+                  if (data.patientName) setPatientName(data.patientName);
+                  
+                  handleNewCall(data);
               }
            }
         }
@@ -134,7 +152,16 @@ const CounterDisplay: React.FC<CounterDisplayProps> = ({ onBack, settings }) => 
     isSpeakingRef.current = true;
     setIsSpeakingUI(true);
     
-    const ticketNum = nextCall.ticket?.ticket_number || nextCall.ticketNumber || nextCall.ticket;
+    const getTicketNumber = (call: any) => {
+        if (!call) return '---';
+        const fromTicket = call.ticket?.ticket_number || call.ticket?.ticketNumber || call.ticket?.ticket_no || call.ticket?.number;
+        if (fromTicket) return String(fromTicket);
+        const topLevel = call.ticketNumber || call.ticket_number || call.ticket_no;
+        if (topLevel) return String(topLevel);
+        if (call.ticket && (typeof call.ticket === 'string' || typeof call.ticket === 'number')) return String(call.ticket);
+        return '---';
+      };
+      const ticketNum = getTicketNumber(nextCall);
     const pName = nextCall.ticket?.patient_name || nextCall.patientName || 'Bệnh nhân';
     
     setTicket(ticketNum);
@@ -228,50 +255,72 @@ const CounterDisplay: React.FC<CounterDisplayProps> = ({ onBack, settings }) => 
       return;
     }
 
-    
     const counterName = counterInfo?.counter_name || 'quầy phục vụ';
+
+    const doLocalTTS = () => {
+        if (!window.speechSynthesis) {
+            isSpeakingRef.current = false;
+            setIsSpeakingUI(false);
+            processNextInQueue();
+            return;
+        }
+        window.speechSynthesis.cancel();
+        
+        // TỐI ƯU OFFLINE: Lược bỏ tên bệnh nhân, chỉ đọc số thứ tự và quầy
+        
+        // Chuẩn hóa số thứ tự: Nếu có số 0 ở đầu (06) thì bỏ số 0 đi để đọc rõ hơn (6).
+        // Nếu là chữ (A01) thì tách từng ký tự để đọc rõ (A 0 1).
+        let safeTicket = String(ticket || '0');
+        if (/^\d+$/.test(safeTicket)) {
+            safeTicket = String(parseInt(safeTicket, 10)); // 06 -> 6
+        } else {
+            safeTicket = safeTicket.split('').join(' '); // A01 -> A 0 1
+        }
+        const offlineText = `Mời bệnh nhân có số thứ tự, ${safeTicket}, đến, ${counterName}`;
+        
+        const utterance = new SpeechSynthesisUtterance(offlineText);
+        utterance.lang = 'vi-VN';
+        utterance.rate = 0.9;
+        
+        const voices = window.speechSynthesis.getVoices();
+        const viVoice = voices.find(v => v.lang.toLowerCase().includes('vi') || v.name.toLowerCase().includes('vietnam'));
+        if (viVoice) utterance.voice = viVoice;
+        
+        utterance.onend = () => {
+            isSpeakingRef.current = false;
+            setIsSpeakingUI(false);
+            processNextInQueue();
+        };
+        utterance.onerror = () => {
+            isSpeakingRef.current = false;
+            setIsSpeakingUI(false);
+            processNextInQueue();
+        };
+        window.speechSynthesis.speak(utterance);
+    };
+
+    if (isOfflineMode) {
+        doLocalTTS();
+        return;
+    }
+    
     const text = parseCallingTemplate(settings?.callingTemplate, name, ticket, counterName);
     
-    // Dùng Trạm trung chuyển (Proxy) từ Server với địa chỉ động
     const port = window.location.port || (window.location.hostname === 'localhost' ? '3001' : '');
-    const baseUrl = port ? `http://${window.location.hostname}:${port}` : `http://${window.location.hostname}`;
+    const protocol = window.location.protocol === 'https:' ? 'https:' : 'http:';
+    const baseUrl = port ? `${protocol}//${window.location.hostname}:${port}` : `${protocol}//${window.location.hostname}`;
     const audioUrl = `${baseUrl}/api/tts?text=${encodeURIComponent(text)}`;
     
     if (audioRef.current) {
         audioRef.current.src = audioUrl;
         audioRef.current.play().catch(e => {
-          console.warn('[CounterAudio] Proxy TTS failed, falling back to System TTS:', e);
-          if (!window.speechSynthesis) {
-            isSpeakingRef.current = false;
-            setIsSpeakingUI(false);
-            processNextInQueue();
-            return;
-          }
-          window.speechSynthesis.cancel();
-          const utterance = new SpeechSynthesisUtterance(text);
-          const voices = window.speechSynthesis.getVoices();
-          const viVoice = voices.find(v => v.lang.startsWith('vi') || v.name.toLowerCase().includes('vietnam'));
-          if (viVoice) utterance.voice = viVoice;
-          utterance.lang = 'vi-VN';
-          utterance.rate = 0.9;
-          
-          utterance.onend = () => {
-             isSpeakingRef.current = false;
-             setIsSpeakingUI(false);
-             processNextInQueue();
-          };
-          utterance.onerror = () => {
-             isSpeakingRef.current = false;
-             setIsSpeakingUI(false);
-             processNextInQueue();
-          };
-
-          window.speechSynthesis.speak(utterance);
+          console.warn('[CounterAudio] Proxy TTS failed, switching to Offline Mode.');
+          setIsOfflineMode(true); // Bật cờ Offline
+          setTimeout(() => setIsOfflineMode(false), 60000); // Thử lại Online sau 1 phút
+          doLocalTTS();
         });
     }
   };
-
-
 
   const formatTime = (d: Date) => d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
   const formatDate = (d: Date) => d.toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -300,7 +349,7 @@ const CounterDisplay: React.FC<CounterDisplayProps> = ({ onBack, settings }) => 
       <div className={`w-[300px] ${counterInfo?.is_priority ? 'bg-[#ed1c24]' : 'bg-[#2e408a]'} flex flex-col items-center justify-center text-white shrink-0 relative`}>
          {/* Area name */}
          <div className="absolute top-0 left-0 right-0 bg-white/10 py-3 text-center">
-            <p className="text-sm font-bold uppercase tracking-widest text-blue-200">{selectedArea?.area_name || selectedArea?.name || 'Khu vực chung'}</p>
+            <p className="text-sm font-bold uppercase tracking-widest text-blue-200">{selectedAreaState?.area_name || selectedAreaState?.name || 'Khu vực chung'}</p>
          </div>
 
          {/* Counter number */}
@@ -320,11 +369,11 @@ const CounterDisplay: React.FC<CounterDisplayProps> = ({ onBack, settings }) => 
          </div>
       </div>
 
-      {/* Main Content - SỐ THỨ TỰ */}
+      {/* Main Content - SỐ THỰ TỰ */}
       <div className="flex-1 flex flex-col min-w-0">
          {/* Top Banner */}
          <div className="h-24 bg-[#f0a500] flex items-center justify-center shrink-0">
-            <h1 className="text-4xl font-extrabold uppercase tracking-wider text-white">SỐ THỨ TỰ TIẾP ĐÓN</h1>
+            <h1 className="text-4xl font-extrabold uppercase tracking-wider text-white">SỐ THỰ TỰ TIẾP ĐÓN</h1>
          </div>
 
          {/* Body */}
@@ -375,9 +424,40 @@ const CounterDisplay: React.FC<CounterDisplayProps> = ({ onBack, settings }) => 
                <h2 className="text-4xl font-black text-slate-800 uppercase">Cấu hình Quầy hiển thị</h2>
                <button onClick={() => setShowSettings(false)} className="p-2 hover:bg-slate-100 rounded-full"><X size={40}/></button>
             </div>
-            <div className="grid grid-cols-2 gap-6">
+
+            {/* NEW: Area Selection Dropdown */}
+            <div className="mb-8">
+               <label className="block text-sm font-black uppercase tracking-widest text-slate-400 mb-2 ml-1">Chọn Khu Vực Hiển Thị</label>
+               <div className="relative">
+                 <select
+                   value={selectedAreaState?.area_id || selectedAreaState?.id || ''}
+                   onChange={(e) => {
+                     const areaId = e.target.value;
+                     const area = allAreas.find(a => String(a.area_id || a.id) === areaId);
+                     if (area) {
+                       localStorage.setItem('vimes_selected_area', JSON.stringify(area));
+                       setSelectedAreaState(area);
+                     } else {
+                       localStorage.removeItem('vimes_selected_area');
+                       setSelectedAreaState(null);
+                     }
+                   }}
+                   className="w-full px-6 py-5 bg-slate-50 border border-slate-200 rounded-2xl focus:outline-none focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 font-bold appearance-none uppercase tracking-wider text-slate-700 text-lg cursor-pointer"
+                 >
+                   <option value="">--- Tất cả khu vực ---</option>
+                   {allAreas.map(area => (
+                     <option key={area.area_id || area.id} value={area.area_id || area.id}>
+                       {area.area_name || area.name}
+                     </option>
+                   ))}
+                 </select>
+                 <ChevronDown size={24} className="absolute right-6 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+               </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-6 max-h-[400px] overflow-y-auto pr-2 custom-scrollbar">
               {allCounters
-                .filter(c => !selectedArea || String(c.area_id) === String(selectedArea.area_id || selectedArea.id))
+                .filter(c => !selectedAreaState || String(c.area_id) === String(selectedAreaState.area_id || selectedAreaState.id))
                 .map((c) => (
                 <button
                   key={c.counter_id}
@@ -392,10 +472,10 @@ const CounterDisplay: React.FC<CounterDisplayProps> = ({ onBack, settings }) => 
                   <p className="text-3xl font-black text-slate-800 uppercase">{c.counter_name}</p>
                 </button>
               ))}
-              {allCounters.filter(c => !selectedArea || String(c.area_id) === String(selectedArea.area_id || selectedArea.id)).length === 0 && (
+              {allCounters.filter(c => !selectedAreaState || String(c.area_id) === String(selectedAreaState.area_id || selectedAreaState.id)).length === 0 && (
                 <div className="col-span-2 py-12 text-center">
                   <p className="text-slate-400 font-bold uppercase tracking-widest">
-                    Không tìm thấy quầy nào thuộc {selectedArea?.name || 'khu vực này'}
+                    Không tìm thấy quầy nào thuộc {selectedAreaState?.area_name || selectedAreaState?.name || 'khu vực này'}
                   </p>
                 </div>
               )}

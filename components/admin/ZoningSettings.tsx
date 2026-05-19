@@ -119,7 +119,7 @@ const ZoningSettings: React.FC<ZoningSettingsProps> = ({ settings }) => {
       setEditingCounter(null);
       setCounterName('');
       setIsPriority(false);
-      setSelectedAreaId(activeAreaId || areas[0]?.id || 0);
+      setSelectedAreaId(activeAreaId || areas[0]?.area_id || areas[0]?.id || 0);
     }
     setShowCounterModal(true);
   };
@@ -256,7 +256,7 @@ const ZoningSettings: React.FC<ZoningSettingsProps> = ({ settings }) => {
         <CounterGrid 
           counters={filteredCounters}
           activeAreaId={activeAreaId}
-          activeAreaName={areas.find(a => a.id === activeAreaId)?.name}
+          activeAreaName={areas.find(a => (a.area_id || a.id) === activeAreaId)?.area_name || areas.find(a => (a.area_id || a.id) === activeAreaId)?.name}
           onEditCounter={handleOpenCounterModal}
           onDeleteCounter={handleDeleteCounter}
           onResetFilter={() => setActiveAreaId(null)}

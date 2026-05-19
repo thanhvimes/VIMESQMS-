@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const { Pool } = require('pg');
 const cors = require('cors');
 const bodyParser = require('body-parser');
@@ -24,16 +25,12 @@ app.use(cors({
 }));
 app.use(bodyParser.json());
 
-// --- REAL-TIME NOTIFICATION (SSE) ---
-let clients = [];
-function broadcast(data) {
-    console.log(`[Broadcast] Sending ${data.type} to ${clients.length} clients`);
-    clients.forEach(client => {
-        try { client.res.write(`data: ${JSON.stringify(data)}\n\n`); } catch(e) {
-            console.error('[Broadcast] Error writing to client:', e.message);
-        }
-    });
-}
+const zoningRouter = require('./routes/zoning');
+const queueRouter = require('./routes/queue');
+app.use('/api/zoning', zoningRouter);
+app.use('/api/queue', queueRouter);
+const { pool, safeQuery } = require('./services/db');
+const { broadcast, addClient, removeClient } = require('./services/sse');
 
 // --- ADMIN SECURITY MIDDLEWARE ---
 const adminAuth = (req, res, next) => {
@@ -70,24 +67,18 @@ app.get('/api/queue/events', (req, res) => {
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no'); // Tắt buffering của Nginx để SSE chạy mượt
     res.flushHeaders();
-    const clientId = Date.now();
-    clients.push({ id: clientId, res });
+    
+    const channelId = req.query.channel || 'global';
+    const clientData = addClient(res, channelId);
+    
     req.on('close', () => {
-        clients = clients.filter(c => c.id !== clientId);
+        removeClient(clientData.clientId, clientData.channelId);
     });
 });
 
 
 
-// Cấu hình kết nối Database Postgres
-const pool = new Pool({
-    user: process.env.DB_USER || 'postgres',
-    host: process.env.DB_HOST || 'localhost',
-    database: process.env.DB_NAME || 'clinic_queue',
-    password: process.env.DB_PASSWORD || 'password',
-    port: process.env.DB_PORT || 5432,
-    connectionTimeoutMillis: 5000,
-});
+
 
 // Mock Data
 const MOCK_DB = {
@@ -143,15 +134,7 @@ if (fs.existsSync(distPath)) {
     app.use(['/display/assets', '/admin/assets', '/portal/assets'], express.static(path.join(distPath, 'assets')));
 }
 
-const safeQuery = async (queryText, params = [], mockReturn = []) => {
-    try {
-        const result = await pool.query(queryText, params);
-        return result.rows;
-    } catch (err) {
-        console.warn(`[DB Error] ${err.message}. Using Mock Data.`);
-        return mockReturn;
-    }
-};
+
 
 // --- API SỬA DATABASE (Đảm bảo cột dept_id chuẩn) ---
 app.get('/api/admin/fix-db', async (req, res) => {
@@ -368,196 +351,7 @@ app.get('/api/provinces/:code/wards', async (req, res) => {
     res.json(data);
 });
 
-app.post('/api/queue', async (req, res) => {
-    try {
-        const {
-            ticketNumber, kioskId, kioskType, patientName,
-            identityNumber, kioskDeptCode, specialtyCode, isPriority, phone, dob, address, insuranceCard,
-            provinceCode, wardCode, gender, identityDate,
-            patientId, docNo
-        } = req.body;
 
-        console.log(`[Queue] Request for ${kioskType || 'REGISTRATION'} - Patient: ${patientName} (${identityNumber})`);
-
-        // --- EXISTING LOGIC FOR REGISTRATION ---
-        if (!kioskType || kioskType === 'REGISTRATION' || kioskType === 'RM') {
-            const queryText = `SELECT * FROM qms_register_ticket($1, $2, $3, $4, $5, $6, TO_DATE($7, 'DD/MM/YYYY'), $8, $9, $10, $11, $12, $13, $14, $15, TO_DATE($16, 'DD/MM/YYYY'), $17)`;
-            const values = [
-                ticketNumber || '000', kioskId, kioskType || "RM", patientName,
-                identityNumber, phone, dob || null, address,
-                kioskDeptCode, isPriority || false, insuranceCard,
-                provinceCode || '0', wardCode || '0', specialtyCode || '0',
-                gender || "Nam", identityDate || null, ''
-            ];
-
-            const result = await pool.query(queryText, values);
-            const row = result.rows[0] || {};
-
-            const finalData = {
-                ...row,
-                ticketNumber: row.ticketNumber || row.ticket_number || req.body.ticketNumber,
-                roomname: row.roomname || row.room_name || '',
-                department: row.department || row.department_name || '',
-                docNo: row.docno || row.doc_no || '',
-                patientId: row.patientid || row.patient_id || ''
-            };
-            return res.status(201).json({ success: true, data: finalData });
-        }
-
-        // --- NEW LOGIC FOR EXECUTION / PAYMENT / DRUG ---
-        // 1. Resolve Patient to find latest DocNo
-        // Try searching by docNo, IdentityNumber, InsuranceCard, or PatientId
-        const searchKey = docNo || identityNumber || insuranceCard || patientId;
-        if (!searchKey) {
-            return res.status(400).json({ success: false, message: "Thiếu thông tin định danh (CCCD/BHYT/Mã HS)" });
-        }
-
-        const patientQuery = await safeQuery(`
-            SELECT hp_patientno, hd_docno, 
-                   trim(hp_surname ||' '|| hp_midname ||' '|| hp_firstname) as patient_name
-            FROM hms_patient
-            JOIN hms_doc ON (hd_patientno = hp_patientno)
-            LEFT JOIN hms_card ON (hc_patientno = hp_patientno)
-            WHERE hp_sin::text = $1 
-               OR hc_cardno::text = $1 
-               OR hp_patientno::text = $1
-               OR hd_docno::text = $1
-            ORDER BY hd_admitdate DESC LIMIT 1`,
-            [searchKey]
-        );
-
-        if (patientQuery.length === 0) {
-            return res.status(404).json({ success: false, message: "Không tìm thấy hồ sơ bệnh nhân trong ngày." });
-        }
-
-        const { hp_patientno, hd_docno, patient_name } = patientQuery[0];
-        console.log(`[Queue] Found Patient: ${patient_name}, DocNo: ${hd_docno}`);
-
-        // 2. Eligibility Check based on KioskType
-        if (kioskType === 'EXECUTION') { // CLS
-            const clsCheck = await safeQuery(`
-                SELECT COUNT(*) as count 
-                FROM hmsv_paraclinicline 
-                WHERE hpcl_docno = $1 AND hpcl_status <> 'D'`,
-                [hd_docno]
-            );
-            if (parseInt(clsCheck[0].count) === 0) {
-                return res.status(400).json({ success: false, message: "Bạn không có chỉ định Cận lâm sàng nào." });
-            }
-
-            // --- TÍCH HỢP GỌI HÀM SINH SỐ TỪ DATABASE (V4) ---
-            // Mặc định là 'P' cho PACS, có thể truyền từ FrontEnd hoặc thiết lập setting.
-            // Để tiện demo, gán giá trị mặc định dựa vào tên hoặc config.
-            let p_type = 'P'; 
-            if (kioskDeptCode && kioskDeptCode.toUpperCase().includes('XN')) {
-                 p_type = 'T'; // Nếu thông tin phòng có chữ XN -> Xét nghiệm
-            }
-
-            console.log(`[Queue] Calling qms_generate_number_v4(${hp_patientno}, ${hd_docno}, 'O', '${p_type}')`);
-            await safeQuery('SELECT qms_generate_number_v4($1, $2, $3, $4)', [hp_patientno, hd_docno, 'O', p_type]);
-
-            // Lấy lại số thứ tự và thông tin phòng từ HIS
-            let generatedNumbers;
-            if (p_type === 'P') {
-                generatedNumbers = await safeQuery(`
-                    SELECT hpcl_receptno as ticket_number, hrl_name as room_name, sd_name as dept_name
-                    FROM hms_pacsorderline
-                    JOIN hms_pacsorder ON (hpcl_orderid = hpc_orderid)
-                    LEFT JOIN hms_roomlist ON (hrl_id = hpcl_proomid)
-                    LEFT JOIN sys_dept ON (sd_id = hpcl_perform_deptid)
-                    WHERE hpc_docno = $1 AND hpcl_receptno > 0
-                    AND DATE(hpc_orderdate) = CURRENT_DATE
-                    ORDER BY hpcl_receptno DESC LIMIT 1`, [hd_docno]);
-            } else {
-                generatedNumbers = await safeQuery(`
-                    SELECT hpcl_receptno as ticket_number, hrl_name as room_name, sd_name as dept_name
-                    FROM hms_testorderline
-                    JOIN hms_testorder ON (hpcl_orderid = hpc_orderid)
-                    LEFT JOIN hms_roomlist ON (hrl_id = hpcl_proomid)
-                    LEFT JOIN sys_dept ON (sd_id = hpcl_perform_deptid)
-                    WHERE hpc_docno = $1 AND hpcl_receptno > 0
-                    AND DATE(hpc_orderdate) = CURRENT_DATE
-                    ORDER BY hpcl_receptno DESC LIMIT 1`, [hd_docno]);
-            }
-            
-            let hisTicket = '000';
-            let hisRoom = '';
-            let hisDept = p_type === 'T' ? 'Xét nghiệm' : 'CĐHA';
-
-            if (generatedNumbers && generatedNumbers.length > 0) {
-                hisTicket = generatedNumbers[0].ticket_number.toString();
-                hisRoom = generatedNumbers[0].room_name || '';
-                hisDept = generatedNumbers[0].dept_name || hisDept;
-                console.log(`[Queue] Generated HIS Ticket: ${hisTicket} at ${hisRoom}`);
-            }
-
-            const finalData = {
-                ticketNumber: hisTicket,
-                docNo: hd_docno,
-                patientId: hp_patientno,
-                patientName: patient_name,
-                roomname: hisRoom,
-                department: hisDept
-            };
-            return res.status(201).json({ success: true, data: finalData });
-        } else if (kioskType === 'PAYMENT') { // Thu Ngan
-            const payCheck = await safeQuery(`
-                SELECT COUNT(*) as count
-                FROM hms_fee
-                WHERE hfe_docno = $1 
-                AND hfe_status <> 'P'`, // Assuming 'P' is Paid. If P is Pending, logic reverses.
-                [hd_docno]
-            );
-            // Based on previous findings, 'P' in hms_fee_invoice_bank meant Paid.
-            // Let's assume hms_fee.hfe_status 'P' = Paid. So <> 'P' means Unpaid.
-            if (parseInt(payCheck[0].count) === 0) {
-                return res.status(400).json({ success: false, message: "Bạn không có viện phí cần thanh toán." });
-            }
-        } else if (kioskType === 'DRUG') { // Nha Thuoc
-            const drugCheck = await safeQuery(`
-                SELECT COUNT(*) as count
-                FROM hms_pharmaorder
-                WHERE hpo_docno = $1
-                AND hpo_orderstatus IN ('A', 'P')`, // Approved/Pharmacy
-                [hd_docno]
-            );
-            if (parseInt(drugCheck[0].count) === 0) {
-                return res.status(400).json({ success: false, message: "Bạn không có đơn thuốc nào cần lĩnh." });
-            }
-        }
-
-        // 3. Issue Ticket
-        // Reuse qms_register_ticket but pass the explicit type
-        const queryText = `SELECT * FROM qms_register_ticket($1, $2, $3, $4, $5, $6, TO_DATE($7, 'DD/MM/YYYY'), $8, $9, $10, $11, $12, $13, $14, $15, TO_DATE($16, 'DD/MM/YYYY'), $17)`;
-        const values = [
-            ticketNumber || '000', kioskId, kioskType, patientName || patient_name,
-            identityNumber || '', phone || '', dob || null, address || '',
-            kioskDeptCode || '', isPriority || false, insuranceCard || '',
-            provinceCode || '0', wardCode || '0', specialtyCode || '0',
-            gender || "Nam", identityDate || null, ''
-        ];
-
-        const result = await pool.query(queryText, values);
-        const row = result.rows[0] || {};
-
-        const finalData = {
-            ...row,
-            ticketNumber: row.ticketNumber || row.ticket_number || req.body.ticketNumber,
-            docNo: hd_docno,
-            patientId: hp_patientno,
-            roomname: row.roomname || row.room_name || ''
-        };
-
-        res.status(201).json({ success: true, data: finalData });
-
-    } catch (err) {
-        console.error(`[Queue Error] Fatal: ${err.message}`);
-        res.status(500).json({
-            success: false,
-            message: "Lỗi hệ thống đăng ký HIS: " + err.message
-        });
-    }
-});
 
 // In-memory fallback counter (reset khi restart server)
 const quickNumberCounters = {};
@@ -603,7 +397,8 @@ const quickNumberCounters = {};
             CREATE TABLE IF NOT EXISTS kiosk_areas (
                 area_id SERIAL PRIMARY KEY,
                 area_name VARCHAR(255) NOT NULL,
-                description TEXT
+                description TEXT,
+                dept_id VARCHAR(50)
             )
         `);
 
@@ -669,7 +464,9 @@ const quickNumberCounters = {};
             { col: 'doc_no', sql: 'ALTER TABLE kiosk_quick_tickets ADD COLUMN doc_no VARCHAR(50)' },
             { col: 'source', sql: "ALTER TABLE kiosk_quick_tickets ADD COLUMN source VARCHAR(20) DEFAULT 'KIOSK'" },
             { col: 'called_at', sql: 'ALTER TABLE kiosk_quick_tickets ADD COLUMN called_at TIMESTAMP' },
-            { col: 'served_at', sql: 'ALTER TABLE kiosk_quick_tickets ADD COLUMN served_at TIMESTAMP' }
+            { col: 'served_at', sql: 'ALTER TABLE kiosk_quick_tickets ADD COLUMN served_at TIMESTAMP' },
+            { col: 'dept_id', sql: 'ALTER TABLE kiosk_areas ADD COLUMN dept_id VARCHAR(50)' },
+            { col: 'notes', sql: 'ALTER TABLE kiosk_quick_tickets ADD COLUMN notes TEXT' }
         ];
         for (const m of migrations) {
             try { await pool.query(m.sql); } catch (_) { /* column already exists */ }
@@ -763,124 +560,11 @@ app.get('/api/public/areas', async (req, res) => {
     }
 });
 
-// --- API Quản lý Phân vùng (Zoning Management) - CẦN MẬT KHẨU ---
-app.use('/api/zoning', adminAuth);
+// --- API Quản lý Phân vùng (Zoning Management) ---
+// Đã được tách sang routes/zoning.js
+// CẦN MẬT KHẨU cho các API này. Đã cấu hình adminAuth trong routes/zoning.js hoặc ở app.use()
+app.use('/api/zoning', adminAuth, zoningRouter);
 
-// 1. Lấy danh sách Quầy tiếp đón
-app.get('/api/zoning/counters', async (req, res) => {
-    try {
-        const rows = await safeQuery('SELECT kc.*, ka.area_name FROM kiosk_counters kc LEFT JOIN kiosk_areas ka ON ka.area_id = kc.area_id ORDER BY kc.counter_id');
-        res.json(rows);
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// 2. Tạo/Cập nhật Quầy tiếp đón
-app.post('/api/zoning/counters', async (req, res) => {
-    try {
-        const { name, areaId, description, isPriority, isActive } = req.body;
-        const result = await pool.query(
-            'INSERT INTO kiosk_counters (counter_name, area_id, description, is_priority, is_active) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-            [name, areaId, description || '', isPriority === true, isActive !== false]
-        );
-        res.json(result.rows[0]);
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-app.put('/api/zoning/counters', async (req, res) => {
-    try {
-        const { id, name, areaId, description, isPriority, isActive } = req.body;
-        await pool.query(
-            'UPDATE kiosk_counters SET counter_name=$1, area_id=$2, description=$3, is_priority=$4, is_active=$5 WHERE counter_id=$6',
-            [name, areaId, description || '', isPriority === true, isActive !== false, id]
-        );
-        res.json({ success: true });
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// 3. Xóa Quầy
-app.delete('/api/zoning/counters/:id', async (req, res) => {
-    try {
-        await pool.query('DELETE FROM kiosk_counters WHERE counter_id = $1', [req.params.id]);
-        res.json({ success: true });
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// 4. Lấy danh sách Khu vực
-app.get('/api/zoning/areas', async (req, res) => {
-    try {
-        const rows = await safeQuery('SELECT * FROM kiosk_areas ORDER BY area_id');
-        res.json(rows);
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// 5. Tạo/Cập nhật Khu vực
-app.post('/api/zoning/areas', async (req, res) => {
-    try {
-        const { name, description, deptId } = req.body;
-        const result = await pool.query('INSERT INTO kiosk_areas (area_name, description, dept_id) VALUES ($1, $2, $3) RETURNING *', [name, description || '', deptId || '']);
-        res.json(result.rows[0]);
-    } catch (e) { 
-        console.error('[DB Error] Create Area:', e.message);
-        res.status(500).json({ error: e.message }); 
-    }
-});
-
-app.put('/api/zoning/areas', async (req, res) => {
-    try {
-        const { id, name, description, deptId } = req.body;
-        await pool.query('UPDATE kiosk_areas SET area_name=$1, description=$2, dept_id=$3 WHERE area_id=$4', [name, description || '', deptId || '', id]);
-        res.json({ success: true });
-    } catch (e) { 
-        console.error('[DB Error] Update Area:', e.message);
-        res.status(500).json({ error: e.message }); 
-    }
-});
-
-// 6. Xóa Khu vực
-app.delete('/api/zoning/areas/:id', async (req, res) => {
-    try {
-        await pool.query('DELETE FROM kiosk_areas WHERE area_id = $1', [req.params.id]);
-        res.json({ success: true });
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// 6.5 Lấy toàn bộ quầy (grouped) cho Transfer
-app.get('/api/zoning/all-counters', async (req, res) => {
-    try {
-        const result = await pool.query(`
-            SELECT c.counter_id, c.counter_name, a.area_name 
-            FROM kiosk_counters c
-            LEFT JOIN kiosk_areas a ON c.area_id = a.area_id
-            WHERE c.is_active = TRUE
-            ORDER BY a.area_name, c.counter_name
-        `);
-        res.json(result.rows);
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// 7. Lấy danh sách Gán Kiosk
-app.get('/api/zoning/assignments', async (req, res) => {
-    try {
-        const result = await pool.query(`
-            SELECT ka.*, area.area_name 
-            FROM kiosk_assignments ka 
-            LEFT JOIN kiosk_areas area ON area.area_id = ka.area_id
-        `);
-        res.json(result.rows);
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// 8. Gán Kiosk vào Khu vực
-app.post('/api/zoning/assign-kiosk', async (req, res) => {
-    try {
-        const { kioskId, areaId } = req.body;
-        await pool.query(
-            'INSERT INTO kiosk_assignments (kiosk_id, area_id) VALUES ($1, $2) ON CONFLICT (kiosk_id) DO UPDATE SET area_id = $2',
-            [kioskId, areaId]
-        );
-        res.json({ success: true });
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
 
 // 9. Thống kê tổng quan hàng đợi
 app.get('/api/queue/overview', async (req, res) => {
@@ -897,742 +581,68 @@ app.get('/api/queue/overview', async (req, res) => {
         res.json(result.rows);
     } catch (e) { res.status(500).json({ error: e.message }); }
 });
-// 10. Gán Quầy vào Khu vực (Cập nhật mapping & độ ưu tiên)
-app.post('/api/zoning/assign-counter', async (req, res) => {
+
+// 9.1. Thống kê chi tiết từng khu vực (Dùng cho Dashboard Portal)
+app.get('/api/public/stats/detailed', async (req, res) => {
     try {
-        const { areaId, counterId, isPriority } = req.body;
-        const result = await pool.query(`
-            UPDATE kiosk_counters 
-            SET area_id = $1, is_priority = COALESCE($3, is_priority) 
-            WHERE counter_id = $2 RETURNING *
-        `, [areaId, counterId, isPriority]);
-        res.json({ success: true, data: result.rows[0] });
+        const stats = await pool.query(`
+            SELECT 
+                ka.area_id, 
+                ka.area_name,
+                COUNT(qt.id) FILTER (WHERE qt.status = 'WAITING') as waiting_count,
+                COUNT(qt.id) FILTER (WHERE qt.status = 'CALLING') as calling_count,
+                COUNT(qt.id) FILTER (WHERE qt.status = 'SERVED') as served_count,
+                AVG(EXTRACT(EPOCH FROM (qt.called_at - qt.created_at))/60) FILTER (WHERE qt.status IN ('CALLING', 'SERVED')) as avg_wait_time
+            FROM kiosk_areas ka
+            LEFT JOIN kiosk_quick_tickets qt ON ka.area_id = qt.area_id AND qt.created_at::date = CURRENT_DATE
+            GROUP BY ka.area_id, ka.area_name
+            ORDER BY ka.area_id
+        `);
+
+        const globalStats = await pool.query(`
+            SELECT 
+                COUNT(id) as total_today,
+                COUNT(id) FILTER (WHERE status = 'WAITING') as total_waiting,
+                COUNT(id) FILTER (WHERE status = 'CALLING') as total_calling,
+                COUNT(id) FILTER (WHERE status = 'SERVED') as total_served,
+                AVG(EXTRACT(EPOCH FROM (called_at - created_at))/60) as global_avg_wait
+            FROM kiosk_quick_tickets 
+            WHERE created_at::date = CURRENT_DATE
+        `);
+
+        res.json({
+            areas: stats.rows,
+            summary: globalStats.rows[0]
+        });
     } catch (e) { res.status(500).json({ error: e.message }); }
 });
+
+// 9.2. Thống kê theo giờ (Dùng cho biểu đồ)
+app.get('/api/public/stats/hourly', async (req, res) => {
+    try {
+        const result = await pool.query(`
+            SELECT 
+                EXTRACT(HOUR FROM created_at) as hour,
+                COUNT(*) as count
+            FROM kiosk_quick_tickets
+            WHERE created_at::date = CURRENT_DATE
+            GROUP BY hour
+            ORDER BY hour
+        `);
+        res.json(result.rows);
+    } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 
 // --- API Màn hình gọi số & Điều khiển Quầy ---
 
-// 1. GỌI SỐ TIẾP THEO (CALL NEXT)
-app.post('/api/queue/call-next', async (req, res) => {
-    const client = await pool.connect();
-    try {
-        const { counterId, isPriority } = req.body;
-        if (!counterId) return res.status(400).json({ error: 'Thiếu counterId' });
 
-        await client.query('BEGIN');
 
-        // BƯỚC 1: Tìm khu vực và tên quầy
-        const counterRes = await client.query('SELECT area_id, counter_name FROM kiosk_counters WHERE counter_id = $1', [counterId]);
-        if (counterRes.rows.length === 0) {
-            await client.query('ROLLBACK');
-            return res.status(404).json({ error: 'Không tìm thấy quầy' });
-        }
-        const areaId = counterRes.rows[0].area_id;
-        const counterName = counterRes.rows[0].counter_name;
 
-        // BƯỚC 2: Hoàn tất bệnh nhân cũ (nếu có)
-        await client.query("UPDATE kiosk_quick_tickets SET status = 'SERVED', served_at = NOW() WHERE room_id = $1 AND status = 'CALLING'", [counterId]);
-
-        // BƯỚC 3: TÌM BỆNH NHÂN TIẾP THEO (Ưu tiên gán cho quầy mình, nếu không có thì tìm trong cùng Khu vực)
-        const nextPatient = await client.query(`
-            SELECT id, ticket_number, patient_name
-            FROM kiosk_quick_tickets
-            WHERE status = 'WAITING' 
-            AND created_at >= CURRENT_DATE
-            AND is_priority = $2
-            AND (
-                room_id = $1 -- Ưu tiên phiếu gán cho mình
-                OR 
-                (area_id = $3 AND (room_id IS NULL OR room_id = 0 OR room_id != $1)) -- Hoặc phiếu cùng khu vực
-                OR
-                (area_id IS NULL OR area_id = 0) -- Hoặc phiếu chung
-            )
-            ORDER BY 
-                CASE WHEN room_id = $1 THEN 0 ELSE 1 END, -- Ưu tiên số 1 cho phiếu của mình
-                id ASC
-            LIMIT 1
-            FOR UPDATE SKIP LOCKED
-        `, [counterId, isPriority === true, areaId]);
-
-        if (nextPatient.rows.length === 0) {
-            await client.query('COMMIT');
-            return res.json({ success: true, message: `Hết bệnh nhân ${isPriority?'ưu tiên':'thường'} đang chờ`, data: null });
-        }
-
-        // BƯỚC 4: Chuyển sang trạng thái CALLING
-        const ticketId = nextPatient.rows[0].id;
-        const updated = await client.query(`
-            UPDATE kiosk_quick_tickets 
-            SET status = 'CALLING', called_at = NOW(), room_id = $1
-            WHERE id = $2 
-            RETURNING *
-        `, [counterId, ticketId]);
-
-        await client.query('COMMIT');
-        
-        const calledTicket = updated.rows[0];
-        res.json({ success: true, data: calledTicket });
-        
-        // Phát tín hiệu Real-time chuẩn cho Tivi/LCD
-        broadcast({ 
-            type: 'NEW_CALL', 
-            areaId: areaId, 
-            ticket: calledTicket, 
-            counterId: counterId,
-            counterName: counterName
-        });
-    } catch (e) { 
-        await client.query('ROLLBACK');
-        res.status(500).json({ error: e.message }); 
-    } finally {
-        client.release();
-    }
-});
-
-// 2. GỌI LẠI (CALL AGAIN)
-app.post('/api/queue/call-again', async (req, res) => {
-    try {
-        const { ticketId } = req.body;
-        const result = await pool.query(`
-            UPDATE kiosk_quick_tickets 
-            SET status = 'CALLING', called_at = NOW() 
-            WHERE id = $1 RETURNING *
-        `, [ticketId]);
-        
-        if (result.rows.length === 0) return res.status(404).json({ error: 'Không tìm thấy phiếu' });
-        
-        res.json({ success: true, data: result.rows[0] });
-
-        // Phát tín hiệu Gọi lại (Để Tivi đọc lại âm thanh)
-        broadcast({ 
-            type: 'NEW_CALL', 
-            ticket: result.rows[0],
-            areaId: result.rows[0].area_id, // Bổ sung areaId để Tivi không bỏ qua
-            counterId: result.rows[0].room_id,
-            counterName: 'Quầy ' + result.rows[0].room_id // Fallback
-        });
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// 2.5 PHÁT SÓNG THỦ CÔNG (MANUAL BROADCAST FOR TESTING/RECALL)
-app.post('/api/queue/broadcast', (req, res) => {
-    try {
-        // The payload usually contains type, ticket, patientName, counterId, counterName
-        broadcast(req.body);
-        res.json({ success: true });
-    } catch (e) {
-        res.status(500).json({ error: e.message });
-    }
-});
-
-// 2.7 BỎ QUA SỐ (SKIP / NO SHOW)
-app.post('/api/queue/skip', async (req, res) => {
-    try {
-        const { ticketId } = req.body;
-        await pool.query("UPDATE kiosk_quick_tickets SET status = 'SKIPPED' WHERE id = $1", [ticketId]);
-        res.json({ success: true });
-        broadcast({ type: 'QUEUE_UPDATED' });
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
-});
-
-// 2.8 LẤY DANH SÁCH CHỜ CỦA QUẦY (WAITING LIST)
-app.get('/api/queue/waiting-list/:counterId', async (req, res) => {
-    try {
-        const { counterId } = req.params;
-        const result = await pool.query(`
-            SELECT id, ticket_number, patient_name, is_priority, created_at
-            FROM kiosk_quick_tickets
-            WHERE status = 'WAITING' 
-            AND created_at >= CURRENT_DATE
-            AND (room_id = $1 OR room_id IS NULL OR room_id = 0)
-            ORDER BY is_priority DESC, id ASC
-        `, [counterId]);
-        res.json(result.rows);
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
-});
-
-// 2.9 TRẠM TRUNG CHUYỂN GIỌNG NÓI (TTS PROXY) - Vượt rào cản trình duyệt
-app.get('/api/tts', async (req, res) => {
-    const text = req.query.text;
-    if (!text) return res.status(400).send('Missing text');
-    try {
-        const url = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=vi&q=${encodeURIComponent(text)}`;
-        const response = await axios({
-            url: url,
-            method: 'GET',
-            responseType: 'stream',
-            headers: {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-            }
-        });
-        res.setHeader('Content-Type', 'audio/mpeg');
-        response.data.pipe(res);
-    } catch (error) {
-        console.error('TTS Proxy error:', error.message);
-        res.status(500).send('TTS failed');
-    }
-});
-
-// 3. HOÀN TẤT TIẾP ĐÓN (COMPLETE)
-app.post('/api/queue/complete', async (req, res) => {
-    try {
-        const { ticketId, counterId } = req.body;
-        // In the new API structure, the UI might only send counterId if it completes the current active ticket
-        if (!ticketId && counterId) {
-            await pool.query("UPDATE kiosk_quick_tickets SET status = 'SERVED', served_at = NOW() WHERE room_id = $1 AND status = 'CALLING'", [counterId]);
-        } else if (ticketId) {
-            await pool.query("UPDATE kiosk_quick_tickets SET status = 'SERVED', served_at = NOW() WHERE id = $1", [ticketId]);
-        }
-        
-        broadcast({ type: 'QUEUE_UPDATED', counterId });
-        res.json({ success: true });
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// 3.1 BỎ QUA (SKIP / MISSED) - Đẩy xuống cuối hàng
-app.post('/api/queue/skip', async (req, res) => {
-    try {
-        const { ticketId, counterId } = req.body;
-        // Reset status to WAITING and update created_at to NOW() so it falls to the bottom of the queue
-        if (!ticketId && counterId) {
-            await pool.query("UPDATE kiosk_quick_tickets SET status = 'WAITING', created_at = NOW() WHERE room_id = $1 AND status = 'CALLING'", [counterId]);
-        } else if (ticketId) {
-            await pool.query("UPDATE kiosk_quick_tickets SET status = 'WAITING', created_at = NOW() WHERE id = $1", [ticketId]);
-        }
-        broadcast({ type: 'QUEUE_UPDATED', counterId });
-        res.json({ success: true });
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// 3.2 CHUYỂN QUẦY (TRANSFER)
-app.post('/api/queue/transfer', async (req, res) => {
-    try {
-        const { ticketId, currentCounterId, targetCounterId } = req.body;
-        
-        let targetId = ticketId;
-        // If ticketId is not provided, transfer the currently calling ticket
-        if (!targetId && currentCounterId) {
-            const currentCalling = await pool.query("SELECT id FROM kiosk_quick_tickets WHERE room_id = $1 AND status = 'CALLING' LIMIT 1", [currentCounterId]);
-            if (currentCalling.rows.length > 0) {
-                targetId = currentCalling.rows[0].id;
-            }
-        }
-
-        if (!targetId) {
-            return res.status(404).json({ error: 'Không tìm thấy phiếu đang gọi để chuyển' });
-        }
-
-        // Change room_id and reset status to WAITING. Keep original created_at to maintain priority.
-        await pool.query("UPDATE kiosk_quick_tickets SET status = 'WAITING', room_id = $1 WHERE id = $2", [targetCounterId, targetId]);
-        
-        // Broadcast to both old and new counters
-        broadcast({ type: 'QUEUE_UPDATED', counterId: currentCounterId });
-        broadcast({ type: 'QUEUE_UPDATED', counterId: targetCounterId });
-        
-        res.json({ success: true });
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// 4. THỐNG KÊ HÀNG ĐỢI TẠI QUẦY (STATS)
-app.get('/api/queue/stats/:counterId', async (req, res) => {
-    try {
-        const { counterId } = req.params;
-        const stats = await pool.query(`
-            SELECT 
-                COUNT(*) FILTER (WHERE is_priority = FALSE AND status = 'WAITING') as normal_waiting,
-                COUNT(*) FILTER (WHERE is_priority = TRUE AND status = 'WAITING') as priority_waiting,
-                COUNT(*) FILTER (WHERE status = 'SERVED') as total_served_today
-            FROM kiosk_quick_tickets
-            WHERE room_id = $1 AND created_at::date = CURRENT_DATE
-        `, [counterId]);
-        
-        res.json({ success: true, data: stats.rows[0] });
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// 5. THỐNG KÊ TỔNG QUAN (DASHBOARD)
-app.get('/api/queue/stats/all', async (req, res) => {
-    try {
-        const stats = await pool.query(`
-            SELECT 
-                COUNT(*) as total,
-                COUNT(*) FILTER (WHERE status = 'WAITING') as waiting,
-                COUNT(*) FILTER (WHERE status = 'CALLING') as calling,
-                COUNT(*) FILTER (WHERE status = 'SERVED') as served
-            FROM kiosk_quick_tickets
-            WHERE created_at::date = CURRENT_DATE
-        `);
-        res.json(stats.rows[0]);
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// 6. DANH SÁCH BỆNH NHÂN ĐANG ĐỢI TẠI QUẦY
-app.get('/api/queue/waiting/:counterId', async (req, res) => {
-    try {
-        const { counterId } = req.params;
-        const result = await pool.query(`
-            SELECT id, ticket_number, patient_name, is_priority, created_at
-            FROM kiosk_quick_tickets
-            WHERE room_id = $1 AND status = 'WAITING' AND created_at::date = CURRENT_DATE
-            ORDER BY is_priority DESC, id ASC
-        `, [counterId]);
-        res.json(result.rows);
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// 7. LỊCH SỬ PHỤC VỤ TẠI QUẦY (Bao gồm cả đã xong và đã bỏ qua)
-app.get('/api/queue/history/:counterId', async (req, res) => {
-    try {
-        const { counterId } = req.params;
-        const result = await pool.query(`
-            SELECT id, ticket_number, patient_name, is_priority, created_at, served_at, status
-            FROM kiosk_quick_tickets
-            WHERE room_id = $1 
-            AND status IN ('SERVED', 'SKIPPED') 
-            AND created_at::date = CURRENT_DATE
-            ORDER BY COALESCE(served_at, created_at) DESC
-            LIMIT 50
-        `, [counterId]);
-        res.json(result.rows);
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// 8. HOÀN TẤT PHỤC VỤ
-app.post('/api/queue/complete', async (req, res) => {
-    try {
-        const { ticketId } = req.body;
-        await pool.query(`
-            UPDATE kiosk_quick_tickets 
-            SET status = 'SERVED', served_at = NOW() 
-            WHERE (id::text = $1::text OR ticket_number::text = $1::text) 
-            AND created_at::date = CURRENT_DATE
-        `, [ticketId]);
-        res.json({ success: true });
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// 9. GỌI SỐ CHỈ ĐỊNH
-app.post('/api/queue/call-specific', async (req, res) => {
-    try {
-        const { ticketId, counterId } = req.body;
-        
-        // 1. Chuyển trạng thái các số đang gọi ở quầy này về WAITING
-        await pool.query("UPDATE kiosk_quick_tickets SET status = 'WAITING' WHERE room_id = $1 AND status = 'CALLING'", [counterId]);
-
-        // 2. Cập nhật số chỉ định thành CALLING
-        const result = await pool.query(`
-            UPDATE kiosk_quick_tickets 
-            SET status = 'CALLING', room_id = $1, called_at = NOW() 
-            WHERE id = $2 
-            RETURNING *
-        `, [counterId, ticketId]);
-
-        if (result.rows.length > 0) {
-            broadcast({ type: 'NEW_CALL', counterId, ticket: result.rows[0] });
-            res.json({ success: true, data: result.rows[0] });
-        } else {
-            res.status(404).json({ success: false, message: 'Không tìm thấy phiếu' });
-        }
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
 
 // --- API Hiển thị Hàng đợi (Dành cho LCD & Màn hình trung tâm) ---
 
-// A. Lấy trạng thái tất cả các quầy
-app.get('/api/queue/display/all', async (req, res) => {
-    try {
-        const result = await pool.query(`
-            SELECT 
-                c.counter_id, 
-                c.counter_name, 
-                c.is_priority,
-                c.area_id,
-                a.area_name,
-                (SELECT ticket_number FROM kiosk_quick_tickets WHERE room_id = c.counter_id AND status = 'CALLING' ORDER BY called_at DESC LIMIT 1) as current_ticket,
-                (SELECT patient_name FROM kiosk_quick_tickets WHERE room_id = c.counter_id AND status = 'CALLING' ORDER BY called_at DESC LIMIT 1) as current_name
-            FROM kiosk_counters c
-            LEFT JOIN kiosk_areas a ON c.area_id = a.area_id
-            WHERE c.is_active = TRUE
-            ORDER BY c.counter_id ASC
-        `);
-        res.json(result.rows);
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
 
-app.get('/api/queue/counter/:id', async (req, res) => {
-    try {
-        const { id } = req.params;
-        
-        // 1. Lấy bệnh nhân đang gọi
-        const currentRes = await pool.query(`
-            SELECT id, ticket_number, patient_name, is_priority 
-            FROM kiosk_quick_tickets 
-            WHERE room_id = $1 AND status = 'CALLING' 
-            ORDER BY called_at DESC LIMIT 1
-        `, [id]);
-        
-        // 2. Lấy danh sách đang chờ tại quầy này
-        const waitingRes = await pool.query(`
-            SELECT id, ticket_number, patient_name, is_priority, created_at
-            FROM kiosk_quick_tickets
-            WHERE room_id = $1 AND status = 'WAITING' 
-            AND created_at::date = CURRENT_DATE
-            ORDER BY is_priority DESC, id ASC
-        `, [id]);
-
-        // 3. Lấy số lượng đã phục vụ hôm nay
-        const servedCountRes = await pool.query(`
-            SELECT COUNT(*) as served_count
-            FROM kiosk_quick_tickets
-            WHERE room_id = $1 AND status = 'SERVED'
-            AND created_at::date = CURRENT_DATE
-        `, [id]);
-
-        // 4. Tính thời gian chờ trung bình (phút)
-        const waitTimeRes = await pool.query(`
-            SELECT AVG(EXTRACT(EPOCH FROM (called_at - created_at))/60) as avg_wait
-            FROM kiosk_quick_tickets
-            WHERE room_id = $1 AND status IN ('CALLING', 'SERVED')
-            AND created_at::date = CURRENT_DATE
-            AND called_at IS NOT NULL
-        `, [id]);
-
-        res.json({
-            currentTicketId: currentRes.rows[0]?.id || null,
-            currentTicket: currentRes.rows[0]?.ticket_number || null,
-            currentName: currentRes.rows[0]?.patient_name || null,
-            isPriority: currentRes.rows[0]?.is_priority || false,
-            waitingList: waitingRes.rows,
-            servedCount: parseInt(servedCountRes.rows[0]?.served_count) || 0,
-            avgWaitTime: Math.round(waitTimeRes.rows[0]?.avg_wait || 0)
-        });
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-
-
-// 5. DANH SÁCH HIỂN THỊ MÀN HÌNH (TV DISPLAY)
-app.get('/api/queue/display/:areaId', async (req, res) => {
-    try {
-        const { areaId } = req.params;
-
-        // 5.1. Lấy trạng thái hiện tại của tất cả quầy trong khu vực
-        const counters = await pool.query(`
-            SELECT 
-                kc.counter_id, kc.counter_name, kc.is_priority,
-                (SELECT json_build_object(
-                    'id', kqt.id,
-                    'ticketNumber', kqt.ticket_number,
-                    'patientName', kqt.patient_name,
-                    'calledAt', kqt.called_at,
-                    'isPriority', kqt.is_priority
-                 ) FROM kiosk_quick_tickets kqt 
-                 WHERE kqt.room_id = kc.counter_id AND kqt.status = 'CALLING' 
-                 ORDER BY kqt.called_at DESC LIMIT 1) as current_ticket
-            FROM kiosk_counters kc
-            WHERE kc.area_id = $1 AND kc.is_active = TRUE
-            ORDER BY kc.counter_id
-        `, [areaId]);
-
-        // 5.2. Lấy danh sách 10 bệnh nhân đang chờ tiếp theo (Top Waiting)
-        const waitingList = await pool.query(`
-            SELECT ticket_number, is_priority, patient_name
-            FROM kiosk_quick_tickets
-            WHERE status = 'WAITING' AND created_at::date = CURRENT_DATE
-            AND room_id IN (SELECT counter_id FROM kiosk_counters WHERE area_id = $1)
-            ORDER BY is_priority DESC, id ASC
-            LIMIT 10
-        `, [areaId]);
-
-        // 5.3. Lấy 5 số vừa hoàn tất gần nhất (History)
-        const history = await pool.query(`
-            SELECT ticket_number, patient_name, served_at
-            FROM kiosk_quick_tickets
-            WHERE status = 'SERVED' AND created_at::date = CURRENT_DATE
-            AND room_id IN (SELECT counter_id FROM kiosk_counters WHERE area_id = $1)
-            ORDER BY served_at DESC
-            LIMIT 5
-        `, [areaId]);
-
-        res.json({
-            success: true,
-            data: {
-                counters: counters.rows,
-                waiting: waitingList.rows,
-                history: history.rows,
-                serverTime: new Date()
-            }
-        });
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-
-app.post('/api/queue/quick-number', async (req, res) => {
-    try {
-        const { kioskId, kioskDeptCode, kioskType, isPriority, patientName, patientId, identityNumber, selectedRooms, areaCode } = req.body;
-        const today = new Date().toISOString().slice(0, 10);
-        const counterKey = `${kioskId || 'DEFAULT'}_${kioskDeptCode || 'GEN'}_${today}`;
-        const deptId = kioskDeptCode || 'KB';
-
-        console.log(`[QuickNumber] Request from ${kioskId}, Type: ${kioskType}, Dept: ${deptId}, Priority: ${isPriority}`);
-
-        let ticketNumber = 0;
-        let roomId = 0;
-        let roomName = '';
-        let docNo = 0;
-        let hp_patientno = patientId || '';
-        let patient_name = patientName || 'Khách lẻ';
-
-        // --- Bước 0: TÌM KIẾM BỆNH NHÂN TRÊN HIS NẾU CÓ identityNumber ---
-        if (identityNumber) {
-            try {
-                const patResult = await safeQuery(`
-                    SELECT hp_patientno, trim(hp_surname ||' '|| hp_midname ||' '|| hp_firstname) as p_name
-                    FROM hms_patient
-                    LEFT JOIN hms_card ON (hc_patientno = hp_patientno)
-                    WHERE hp_sin::text = $1 OR hc_cardno::text = $1 OR hp_patientno::text = $1
-                    LIMIT 1`, [identityNumber]);
-                if (patResult.length > 0) {
-                    hp_patientno = patResult[0].hp_patientno;
-                    patient_name = patResult[0].p_name;
-                }
-
-                // Tìm đợt khám gần nhất (docNo)
-                const docResult = await safeQuery(`SELECT hd_docno FROM hms_doc WHERE hd_patientno = $1 ORDER BY hd_admitdate DESC LIMIT 1`, [hp_patientno]);
-                if (docResult.length > 0) docNo = docResult[0].hd_docno;
-            } catch (e) { console.warn(`[QuickNumber] HIS Lookup fail: ${e.message}`); }
-        }
-
-        // --- BƯỚC 1: XỬ LÝ RIÊNG CHO LOẠI THỰC HIỆN (EXECUTION - CLS/CĐHA) ---
-        if (kioskType === 'EXECUTION' && hp_patientno && docNo) {
-            console.log(`[QuickNumber] EXECUTION Flow for Pat: ${hp_patientno}, Doc: ${docNo}`);
-            
-            let p_type = 'P'; // Mặc định CĐHA
-            if (deptId.toUpperCase().includes('XN') || (areaCode && areaCode.toUpperCase().includes('XN'))) {
-                p_type = 'T'; // Xét nghiệm
-            }
-
-            // Gọi hàm sinh số trên HIS
-            await safeQuery('SELECT qms_generate_number_v4($1, $2, $3, $4)', [hp_patientno, docNo, 'O', p_type]);
-
-            // Lấy kết quả trả về
-            const hisQuery = p_type === 'T' ? `
-                SELECT hpcl_receptno as ticket, hrl_name as room, sd_name as dept
-                FROM hms_testorderline
-                JOIN hms_testorder ON (hpcl_orderid = hpc_orderid)
-                LEFT JOIN hms_roomlist ON (hrl_id = hpcl_proomid)
-                LEFT JOIN sys_dept ON (sd_id = hpcl_perform_deptid)
-                WHERE hpc_docno = $1 AND hpcl_receptno > 0 AND DATE(hpc_orderdate) = CURRENT_DATE
-                ORDER BY hpcl_receptno DESC LIMIT 1` : `
-                SELECT hpcl_receptno as ticket, hrl_name as room, sd_name as dept
-                FROM hms_pacsorderline
-                JOIN hms_pacsorder ON (hpcl_orderid = hpc_orderid)
-                LEFT JOIN hms_roomlist ON (hrl_id = hpcl_proomid)
-                LEFT JOIN sys_dept ON (sd_id = hpcl_perform_deptid)
-                WHERE hpc_docno = $1 AND hpcl_receptno > 0 AND DATE(hpc_orderdate) = CURRENT_DATE
-                ORDER BY hpcl_receptno DESC LIMIT 1`;
-
-            const hisRes = await safeQuery(hisQuery, [docNo]);
-            if (hisRes.length > 0) {
-                const ticketNumStr = hisRes[0].ticket.toString();
-                const roomName = hisRes[0].room || '';
-                const deptName = hisRes[0].dept || (p_type === 'T' ? 'Xét nghiệm' : 'CĐHA');
-
-                // Tự động lưu vào hàng đợi nội bộ để hiển thị được trên màn hình
-                try {
-                    // Tìm AreaId phù hợp (Nếu Kiosk có gán Area)
-                    let areaId = null;
-                    const areaRes = await pool.query('SELECT area_id FROM kiosk_assignments WHERE kiosk_id = $1', [kioskId]);
-                    if (areaRes.rows.length > 0) {
-                        areaId = areaRes.rows[0].area_id;
-                    } else if (areaCode) {
-                        const areaLookup = await pool.query('SELECT area_id FROM kiosk_areas WHERE area_id::text = $1 OR area_name = $1', [areaCode]);
-                        if (areaLookup.rows.length > 0) areaId = areaLookup.rows[0].area_id;
-                    }
-
-                    await pool.query(`
-                        INSERT INTO kiosk_quick_tickets 
-                        (ticket_number, kiosk_id, dept_code, area_id, patient_name, patient_id, identity_number, doc_no, source, status)
-                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'HIS_SYNC', 'WAITING')
-                    `, [parseInt(ticketNumStr), kioskId, kioskDeptCode, areaId, patient_name, hp_patientno, identityNumber || '', docNo]);
-                    
-                    broadcast({ type: 'QUEUE_UPDATED', areaId });
-                } catch (dbErr) {
-                    console.error('[QuickNumber] Local sync failed:', dbErr.message);
-                }
-
-                return res.json({
-                    success: true,
-                    data: {
-                        ticket_number: ticketNumStr,
-                        patient_name: patient_name,
-                        department: deptName,
-                        roomname: roomName
-                    }
-                });
-            }
-        }
-
-        // --- BƯỚC 2: XỬ LÝ TIẾP ĐÓN NHANH (RECEPTION) - CODE CŨ ---
-
-        // --- Bước 1.5: Xác định Phân vùng (Area) ---
-        let effectiveAreaId = null;
-        try {
-            const assignment = await pool.query(`
-                SELECT area_id FROM kiosk_assignments WHERE kiosk_id = $1
-            `, [kioskId]);
-            if (assignment.rows.length > 0) {
-                effectiveAreaId = assignment.rows[0].area_id;
-            } else if (areaCode) {
-                const areaLookup = await pool.query(`SELECT area_id FROM kiosk_areas WHERE area_name = $1 OR area_id::text = $1`, [areaCode]);
-                if (areaLookup.rows.length > 0) effectiveAreaId = areaLookup.rows[0].area_id;
-            }
-        } catch (e) { console.error("[Zoning] Area lookup failed", e); }
-
-        // --- Bước 2: Xác định ticketNumber (Số nhảy riêng cho Thường và Ưu tiên) ---
-        try {
-            // Lấy số lớn nhất trong ngày của Kiosk này (không lọc theo room_id vì lúc này chưa có room_id)
-            const lastTicketRes = await pool.query(`
-                SELECT MAX(ticket_number) as max_num 
-                FROM kiosk_quick_tickets 
-                WHERE created_at::date = CURRENT_DATE 
-                AND is_priority = $1
-                AND kiosk_id = $2
-            `, [isPriority === true, kioskId]);
-            
-            ticketNumber = (parseInt(lastTicketRes.rows[0].max_num) || 0) + 1;
-        } catch (e) {
-            console.warn(`[QuickNumber] Ticket counter lookup failed, using fallback: ${e.message}`);
-            ticketNumber = Math.floor(Math.random() * 900) + 100; // Fallback nếu lỗi DB
-        }
-
-        // --- Bước 3: Xác định Quầy tiếp đón (Chọn quầy ít BN chờ nhất) ---
-        try {
-            let targetCounterIds = [];
-            if (effectiveAreaId) {
-                const counters = await pool.query(`
-                    SELECT counter_id FROM kiosk_counters 
-                    WHERE area_id = $1 AND is_active = TRUE AND is_priority = $2
-                `, [effectiveAreaId, isPriority === true]);
-                
-                targetCounterIds = counters.rows.map(r => r.counter_id);
-
-                if (targetCounterIds.length === 0 && isPriority === true) {
-                    const fallbackCounters = await pool.query(`
-                        SELECT counter_id FROM kiosk_counters WHERE area_id = $1 AND is_active = TRUE
-                    `, [effectiveAreaId]);
-                    targetCounterIds = fallbackCounters.rows.map(r => r.counter_id);
-                }
-            }
-
-            let counterQuery;
-            if (targetCounterIds.length > 0) {
-                // TÌM QUẦY RẢNH NHẤT TRONG DANH SÁCH ĐÃ LỌC
-                counterQuery = await pool.query(`
-                    SELECT kc.counter_id, kc.counter_name,
-                           (SELECT COUNT(*) FROM kiosk_quick_tickets kqt 
-                            WHERE kqt.room_id = kc.counter_id AND kqt.status = 'WAITING' 
-                            AND kqt.created_at::date = CURRENT_DATE) as pending_count
-                    FROM kiosk_counters kc
-                    WHERE kc.counter_id = ANY($1::int[])
-                    ORDER BY pending_count ASC, kc.counter_id ASC
-                    LIMIT 1
-                `, [targetCounterIds]);
-            } else {
-                // FALLBACK: Lấy quầy bất kỳ (Nếu chưa cấu hình phân vùng hoặc lọc thất bại)
-                counterQuery = await pool.query(`
-                    SELECT kc.counter_id, kc.counter_name,
-                           (SELECT COUNT(*) FROM kiosk_quick_tickets kqt 
-                            WHERE kqt.room_id = kc.counter_id AND kqt.status = 'WAITING' 
-                            AND kqt.created_at::date = CURRENT_DATE) as pending_count
-                    FROM kiosk_counters kc
-                    WHERE kc.is_active = TRUE AND kc.is_priority = $1
-                    ORDER BY pending_count ASC, kc.counter_id ASC
-                    LIMIT 1
-                `, [isPriority === true]);
-            }
-
-            if (counterQuery.rows.length > 0) {
-                roomId = counterQuery.rows[0].counter_id;
-                roomName = counterQuery.rows[0].counter_name;
-                console.log(`[QuickNumber] Selected Reception Counter: ${roomId} (${roomName}), pending: ${counterQuery.rows[0].pending_count}`);
-            }
-        } catch (e) {
-            console.warn(`[QuickNumber] Counter lookup failed: ${e.message}`);
-        }
-
-        // --- Bước 4: (Tạm dừng) Gọi HIS insert nếu cần thiết ---
-        // Lưu ý: Vì đây là luồng Tiếp đón (Reception) nên ta dùng số của Kiosk làm chủ đạo.
-        // Nếu sau này có bảng HIS Tiếp đón riêng, ta sẽ bổ sung logic vào đây.
-
-        // --- Bước 5: Lưu chi tiết phiếu vào bảng backup ---
-        try {
-            const insertResult = await pool.query(`
-                INSERT INTO kiosk_quick_tickets 
-                    (ticket_number, counter_key, kiosk_id, dept_code, room_id, area_id, is_priority, patient_name, patient_id, identity_number, doc_no, source, status)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-                RETURNING id
-            `, [
-                ticketNumber || 0, 
-                counterKey || 'GEN',
-                kioskId || 'KIOSK-UNKNOWN', 
-                deptId || 'KB', 
-                roomId || 0,
-                effectiveAreaId || 0,
-                isPriority === true,
-                patientName || 'Khách lẻ', 
-                patientId || '', 
-                identityNumber || '',
-                docNo || 0, 
-                'LOCAL', 
-                'WAITING'
-            ]);
-            console.log(`[QuickNumber] ✅ Ticket #${ticketNumber} saved to DB with ID: ${insertResult.rows[0].id}`);
-        } catch (e) {
-            console.error(`[QuickNumber] ❌ FATAL: Backup ticket save failed: ${e.message}`);
-        }
-
-        console.log(`[QuickNumber] Issued ticket #${ticketNumber} (Room: ${roomId})`);
-
-        // --- Bước 6: Lấy tên khu vực để trả về frontend ---
-        let areaName = '';
-        if (effectiveAreaId) {
-            const areaInfo = await pool.query('SELECT area_name FROM kiosk_areas WHERE area_id = $1', [effectiveAreaId]);
-            if (areaInfo.rows.length > 0) areaName = areaInfo.rows[0].area_name;
-        }
-
-        // --- Bổ sung Real-time Event ---
-        broadcast({
-            type: 'NEW_TICKET',
-            roomId: roomId,
-            areaId: effectiveAreaId
-        });
-
-        res.status(201).json({
-            success: true,
-            data: {
-                ticketNumber: ticketNumber.toString(),
-                isPriority: isPriority || false,
-                patientName: patientName || 'Khách lẻ',
-                patientId: patientId || '',
-                identityNumber: identityNumber || '',
-                kioskName: kioskId || 'KIOSK',
-                roomName: roomName || '',
-                areaName: areaName,
-                roomId,
-                docNo,
-                time: new Date().toLocaleString('vi-VN')
-            }
-        });
-    } catch (err) {
-        console.error(`[QuickNumber Error] ${err.message}`);
-        res.status(500).json({ success: false, message: "Lỗi cấp số: " + err.message });
-    }
-});
 
 app.get('/api/services', async (req, res) => {
     const { type } = req.query; // Lấy từ query string: /api/services?type=technical
@@ -1873,7 +883,6 @@ app.get('/api/records/:recordId/lab-results', async (req, res) => {
             ORDER BY category,
             hpcl_orderid,
             hfl_idx`, [recordId]);
-        console.log(data);
         res.json(data);
     } catch (err) {
         console.error(`[Records] Lab Results Error:`, err.message);
